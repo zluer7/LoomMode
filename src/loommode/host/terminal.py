@@ -33,6 +33,30 @@ def _result(state, reason, *, terminal=False, attention="NONE", boundary=None, r
             "series_completion": "NOT_ESTABLISHED_BY_SERIES_METADATA"}
 
 
+def _stage_memory_refs(record, materials):
+    completed = set(record["memory_completed_roles"])
+    roles = {"Promoter", "Constraint", "Discussant", "Decision"}
+    skipped = set(record.get('memory_no_candidate_roles', ()))
+    refs = []
+    covered = set()
+    sync = record["sync_refs"]
+    for ref in record['artifacts'].get('MEMORY_NO_CANDIDATES', ()):
+        receipt = _json(materials[ref])
+        if not sync or receipt.get('sync_ref') != sync[-1]:
+            continue
+        listed = receipt.get('roles')
+        if (ref not in record["memory_refs"] or receipt.get('origin') != 'HOST_MEMORY_NO_CANDIDATES'
+                or receipt.get('stage_id') != record['stage'] or receipt.get('model_dispatched') is not False
+                or receipt.get('memory_updated') is not False or not isinstance(listed, list)
+                or not listed or any(role not in roles for role in listed) or len(set(listed)) != len(listed)):
+            raise WorkflowError('Stage memory no-candidate disposition is unverified')
+        covered.update(listed)
+        refs.append(ref)
+    if completed | skipped != roles or completed & skipped or covered - completed != skipped:
+        raise WorkflowError('saved Stage memory dispositions are incomplete or mismatched')
+    return refs
+
+
 def _stage_boundary(view, materials):
     managed = view["managed_run"]
     reached = managed["reached_boundary"] if managed["known_owner_event"] else None
@@ -50,11 +74,10 @@ def _stage_boundary(view, materials):
             or record["stage_goal_input"] != view["stage_input"]["content"] or record["owner_accepted"] is not False
             or record["machine_close_ready"] is not True or record["human_gate"]["automatic_next_stage"] is not False
             or record["checkpoints"] != {task: value["reference"] for task, value in checkpoints.items()}
-            or any(value["verification"] != "VERIFIED" for value in checkpoints.values())
-            or set(record["memory_completed_roles"]) != {"Promoter", "Constraint", "Discussant", "Decision"}):
+            or any(value["verification"] != "VERIFIED" for value in checkpoints.values())):
         raise WorkflowError("saved Stage Record/checkpoint/closure binding is incomplete or mismatched")
     history_refs = _task_closure_boundary(view, materials, record)
-    refs = [ref, record["stage_acceptance_ref"], *history_refs]
+    refs = [ref, record["stage_acceptance_ref"], *history_refs, *_stage_memory_refs(record, materials)]
     for key in ("issue_ledger_refs", "sync_refs", "sync_application_refs", "memory_refs", "decision_refs"):
         if not record[key]:
             raise WorkflowError(f"saved Stage Record lacks {key}")
@@ -128,6 +151,9 @@ def classify_managed(view: dict, materials: dict[str, str]) -> dict:
             if view['node'] != 'COMPLETED':
                 raise WorkflowError('completion node is not actual COMPLETED')
             refs = []
+            if any(item['kind'] == 'MEMORY_NO_CANDIDATES' for item in view.get('evidence', ())):
+                record = _json(materials[view['gate']['stage_record_refs'][-1]])
+                refs += _stage_memory_refs(record, materials)
             if status == 'STAGE_COMPLETED':
                 refs += _task_closure_boundary(view, materials, _json(materials[view['gate']['stage_record_refs'][-1]]))
                 if any(row['verification'] != 'VERIFIED' for row in view['checkpoints'].values()):
@@ -136,17 +162,44 @@ def classify_managed(view: dict, materials: dict[str, str]) -> dict:
                 if not governance['stage_closed'] or not view['gate']['machine_close_ready']:
                     raise WorkflowError('actual Stage close not established')
                 refs += [governance['closeout_ref'], governance['knowledge_ref']]
-                if not view['gate']['owner_accepted'] and not any(row['node'] == 'SOFT_ACCEPTANCE_WAIT' for row in governance['soft_window_events']):
-                    raise WorkflowError('Stage soft acceptance expiry not evidenced')
+                window = next((row for row in reversed(governance['soft_window_events'])
+                               if row.get('node') == 'SOFT_ACCEPTANCE_WAIT'), None)
+                if not view['gate']['owner_accepted']:
+                    if window is None:
+                        raise WorkflowError('Stage soft acceptance disposition not evidenced')
+                    policy_ref = governance.get('soft_window_policy_ref')
+                    if policy_ref:
+                        policy = _json(materials[policy_ref])
+                        if (window.get('stage_id') != view['stage_id'] or window.get('owner_accepted') is not False
+                                or window.get('notice_ref') != governance['closeout_ref']
+                                or policy.get('origin') != 'HOST_STAGE_SOFT_WINDOW_POLICY'
+                                or policy.get('stage_id') != view['stage_id'] or policy.get('grant') != governance['grant']):
+                            raise WorkflowError('Stage soft acceptance policy/evidence mismatch')
+                        if policy.get('soft_acceptance') is False:
+                            if (window.get('origin'), window.get('outcome'), window.get('policy_ref')) != (
+                                    'HOST_SOFT_WINDOW_DISABLED', 'POLICY_DISABLED', policy_ref):
+                                raise WorkflowError('disabled Stage soft acceptance disposition is unverified')
+                        elif (policy.get('soft_acceptance') is not True
+                              or (window.get('origin'), window.get('outcome'), window.get('duration_seconds')) != (
+                                  'HOST_SOFT_WINDOW_EXPIRY', 'NO_OBJECTION_OBSERVED', 3600)):
+                            raise WorkflowError('enabled Stage soft acceptance expiry is unverified')
+                        refs.append(policy_ref)
+                    elif window.get('outcome') == 'POLICY_DISABLED':
+                        raise WorkflowError('disabled Stage soft acceptance lacks a bound policy')
                 reason = ('Stage machine close, readable Knowledge and final Decision report completed. '
                           f"Owner acceptance is {str(view['gate']['owner_accepted']).lower()}. "
-                          'Silence records no objection; further work needs an actual grant.')
+                          'Further work needs an actual grant.')
             else:
                 completion = governance['scope_completion']
                 broader = completion and completion.get('origin') == 'HOST_BOUND_SCOPE_COMPLETION'
                 if broader:
                     rows = completion['stage_results']
-                    if set(row['stage_id'] for row in rows) != set(governance['grant']['stage_ids']):
+                    if governance['grant']['scope'] == 'OBJECTIVE':
+                        decision_ref = completion['objective_decision_ref']
+                        if (not rows or decision_ref != rows[-1]['closeout_ref']
+                                or _json(materials[decision_ref])['objective_decision']['next_stage'] is not None):
+                            raise WorkflowError('objective completion decision cannot be verified')
+                    elif set(row['stage_id'] for row in rows) != set(governance['grant']['stage_ids']):
                         raise WorkflowError('broader scope lacks all declared actual Stage close results')
                     chain = {task: ref for row in rows for task, ref in row['checkpoints'].items()}
                     if set(completion['accepted_task_ids']) != set(chain) or completion['checkpoint_refs'] != list(chain.values()):
@@ -232,6 +285,8 @@ def classify_managed(view: dict, materials: dict[str, str]) -> dict:
                        terminal=True, attention="SAFE_INSPECTION")
     if managed["phase"] == "CLOSED":
         return _result("CLOSED_INCOMPLETE", "Explicit close ended the live runtime before the selected scope completed.", attention="HOST_READINESS")
+    if managed.get("progress_block"):
+        return _result("NEEDS_ATTENTION", managed["progress_block"], attention="AUTHORIZATION", boundary=view["node"])
     if managed["runtime_alive"] and managed["waiting_for_event"]:
         if view['node'] in {'SOFT_REVIEW_WAIT', 'SOFT_ACCEPTANCE_WAIT'}:
             return _result('WAITING', 'Host-owned soft review/acceptance timer is active. Silence records no objection and grants no Owner approval; Owner pause takes priority. No model polling.')

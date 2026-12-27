@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project": "YOUR_PROJECT",
   "stage_id": "EX1-A1",
   "workspace": "C:/approved/project/Dev",
@@ -11,10 +11,15 @@
     "A1"
   ],
   "stage_authorization_ref": "owner-stage",
+  "soft_window_policy_ref": "soft-window-policy",
   "authorities": {
     "owner-stage": {
       "path": "C:/approved/project/Inputs/owner-stage.md",
       "sha256": "REPLACE_WITH_EXACT_RAW_FILE_SHA256"
+    },
+    "soft-window-policy": {
+      "path": "C:/approved/project/Inputs/LM3-A0-A4_Soft_Window_Policy_Forward_Supplement_v001_20261218.md",
+      "sha256": "88040fb045dbc345aa5391817dbd006c93da6e99372f16bd3d512e3a7bda0b91"
     }
   },
   "roles": {

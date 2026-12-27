@@ -136,6 +136,7 @@ class ImplementationRequest:
     @property
     def fingerprint(self) -> str:
         value = asdict(self)
+        value["policy"] = self.policy.identity_fields()
         value["policy"]["workspace"] = str(self.policy.workspace.resolve(strict=True))
         return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

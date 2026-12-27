@@ -7,6 +7,7 @@ from typing import Any
 from dataclasses import asdict
 import copy
 import hashlib
+import os
 from pathlib import Path
 import stat
 import time
@@ -18,7 +19,7 @@ from .runtime import BoundedToolRuntime, ToolPhase
 
 class HostTaskProof:
     def __init__(self, runtime: BoundedToolRuntime, *, context_ref: str, backend: str) -> None:
-        if not context_ref or backend not in {"codex_app_server", "managed_codex_cli"}:
+        if not context_ref or backend not in {"codex_app_server", "deepseek_chat", "managed_codex_cli"}:
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "explicit Host proof context/backend required")
         self.runtime, self.context_ref, self.backend = runtime, context_ref, backend
         if backend == 'managed_codex_cli':
@@ -35,18 +36,45 @@ class HostTaskProof:
         """
         runtime = self.runtime
         with runtime._lock:
-            if (self.backend != 'codex_app_server' or not binding
+            if (self.backend not in {'codex_app_server', 'deepseek_chat'} or not binding
                     or binding != runtime.task_binding):
                 raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, 'native test receipt Task binding mismatch')
             specs = [{**asdict(spec), 'argv': list(spec.argv)} for spec in runtime.policy.test_specs]
             ids = [spec['test_id'] for spec in specs]
             if set(runtime.test_results) - set(ids):
                 raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, 'native test receipt has unknown fixed test')
-            return copy.deepcopy({'origin': 'HOST_NATIVE_FIXED_TESTS',
+            receipt = {'origin': 'HOST_NATIVE_FIXED_TESTS',
                 'context_ref': self.context_ref, 'workspace': str(runtime.workspace.resolve()),
                 'binding': binding, 'required_test_ids': ids, 'test_specs': specs,
                 'tests': runtime.test_results,
-                'unrun_test_ids': [test_id for test_id in ids if test_id not in runtime.test_results]})
+                'unrun_test_ids': [test_id for test_id in ids if test_id not in runtime.test_results]}
+            if runtime.policy.required_test_ids is not None:
+                receipt['tested_sources'] = {key: list(pair) for key, pair in runtime.test_sources.items()}
+            return copy.deepcopy(receipt)
+
+    def explicit_tests_passed(self, receipt):
+        runtime = self.runtime
+        ids = runtime.policy.required_test_ids
+        if ids is None or list(ids) != receipt['required_test_ids'] or receipt['unrun_test_ids']:
+            return False
+        if not ids:
+            try:
+                runtime.unchanged_task_inventory()
+            except LoomModeError:
+                return False
+            return True
+        current = runtime.fixed_test_sources()
+        for key in ids:
+            result = receipt['tests'][key]['result']
+            cleanup = result.get('termination')
+            if (receipt['tested_sources'].get(key) != [current, current] or result.get('passed') is not True
+                    or result.get('exit_code') != 0 or result.get('timed_out') or result.get('truncated')
+                    or not isinstance(cleanup, dict) or cleanup.get('unknown_side_effect') is not False
+                    or not all(cleanup.get(field) is True for field in ('root_terminated',
+                        'tree_terminated_confirmed', 'output_drained', 'pipes_closed'))
+                    or (os.name == 'nt' and cleanup.get('process_handle_closed') is not True)):
+                return False
+        return True
 
     def clear_managed_tests(self):
         self._managed_tests = None
@@ -247,10 +275,27 @@ class HostTaskProof:
         self._check_context(binding)
         if runtime.phase != ToolPhase.COMMIT_AUTHORIZED:
             raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "accepted Host checkpoint phase required")
-        status = runtime.git.status()
-        if status.timed_out or status.truncated or status.stderr.strip() or "\ufffd" in status.stdout:
-            raise LoomModeError(ErrorCategory.TOOL_EXECUTION_ERROR, "Host checkpoint status is incomplete or ambiguous")
-        if status.stdout.strip():
+        if runtime.policy.development is not None:
+            paths = runtime.project_checkpoint_paths()
+            if not self.explicit_tests_passed(self.native_test_evidence(runtime.task_binding)):
+                raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "project test evidence is failed or stale")
+            runtime.git = runtime.policy.git_runtime(paths)
+            changed = bool(paths)
+            if changed:
+                contents = {path: runtime.files.managed_bytes(path) for path in paths}
+                if any(hashlib.sha256(data).hexdigest() != runtime.managed_writes[path]
+                       for path, data in contents.items()):
+                    raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR,
+                                        "project files changed while preparing the verified checkpoint")
+                runtime.git.prepare_project_commit(runtime.task_start_inventory, contents)
+        else:
+            status = runtime.git.status()
+            if status.timed_out or status.truncated or status.stderr.strip() or "\ufffd" in status.stdout:
+                raise LoomModeError(ErrorCategory.TOOL_EXECUTION_ERROR, "Host checkpoint status is incomplete or ambiguous")
+            changed = bool(status.stdout.strip())
+        if changed:
+            if runtime.policy.required_test_ids == ():
+                raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "zero-test Task must prove no Dev changes")
             return {"disposition": "COMMIT_COMPLETE", "receipt": self.exact_commit(paths=paths, message=message),
                     "no_commit_evidence": None}
         return {"disposition": "NO_DEV_CHANGE", "receipt": None, "no_commit_evidence": self.no_dev_change(binding)}

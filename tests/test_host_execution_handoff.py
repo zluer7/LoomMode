@@ -9,6 +9,7 @@ import unittest
 
 from loommode.tools.runtime import BoundedToolRuntime, ToolPolicy, ToolProfile
 from loommode.codex.errors import ErrorCategory, ErrorRecord, LoomModeError
+from loommode.roles.prompts import build_prompt
 from loommode.workflow.errors import WorkflowError
 from loommode.workflow.transitions import Node
 from tests.test_native_test_receipts import ReceiptAdapter
@@ -286,10 +287,41 @@ class HostExecutionHandoffTests(unittest.TestCase):
             prompt = next(p['prompt'] for p in scene.adapter.prompts if '\nACTIVITY: '+node.value+'\n' in p['prompt'])
             supplied = prompt_materials(prompt)
             self.assertEqual(supplied['HOST_EXECUTOR_POLICY'],original['HOST_EXECUTOR_POLICY'])
-            self.assertEqual(json.loads(supplied['HOST_EXECUTOR_EXECUTION_EVIDENCE']),json.loads(original['HOST_EXECUTOR_EXECUTION_EVIDENCE']))
+            reference = json.loads(original['HOST_EXECUTOR_EXECUTION_EVIDENCE'])
+            projected = json.loads(supplied['HOST_EXECUTOR_EXECUTION_EVIDENCE'])
+            reference['evidence'].pop('prompt')
+            self.assertEqual(projected['evidence'].pop('prompt_body'), 'ARCHIVED_IN_ORIGINAL_HOST_ROLE_OUTPUT')
+            self.assertEqual(projected, reference)
             self.assertEqual(json.loads(supplied['HOST_NATIVE_FIXED_TESTS']),json.loads(original['HOST_NATIVE_FIXED_TESTS']))
         self.assertEqual(len([i for r in scene.adapter.runtimes.values() for i in r.audit if i.tool=='loommode_run_test']),1)
         self.assertIsNone(scene.engine.state.acceptance_ref)
+
+    def test_prompt_projection_removes_both_nested_bodies_without_mutating_host_inputs(self):
+        scene = self.scene
+        state = self.ready()
+        originals = self.evidence()
+        saved = scene.artifacts.read_json(originals['role_output_ref'])
+        scene.engine.step()
+        prompt = next(item['prompt'] for item in scene.adapter.prompts
+                      if '\nACTIVITY: PROMOTER_RESULT_REVIEW\n' in item['prompt'])
+        projected_state, _ = json.JSONDecoder().raw_decode(prompt.split('\nCURRENT STATE: ', 1)[1])
+        state_evidence = projected_state['last_result']['invocation']['host_execution_evidence']
+        material_evidence = json.loads(prompt_materials(prompt)['HOST_EXECUTOR_EXECUTION_EVIDENCE'])['evidence']
+        self.assertEqual(state_evidence, material_evidence)
+        self.assertNotIn('prompt', material_evidence)
+        self.assertEqual(material_evidence['prompt_sha256'], originals['evidence']['prompt_sha256'])
+        self.assertEqual(material_evidence['policy_json'], originals['evidence']['policy_json'])
+        self.assertEqual(material_evidence['adapter_receipt'], originals['evidence']['adapter_receipt'])
+        self.assertEqual(state.last_result['invocation']['host_execution_evidence'], originals['evidence'])
+        self.assertEqual(scene.artifacts.read_json(originals['role_output_ref']), saved)
+
+        # Executor report-only correction supplies the direct (unwrapped) form.
+        correction = build_prompt(role_text='Report only', activity=Node.EXECUTOR_IMPLEMENT.value,
+                                  state=state.as_dict(), materials={
+                                      'HOST_EXECUTOR_EXECUTION_EVIDENCE': json.dumps(originals['evidence'])},
+                                  allowed_schema={}, profile=('fixture', 'low'))
+        direct = json.loads(prompt_materials(correction)['HOST_EXECUTOR_EXECUTION_EVIDENCE'])
+        self.assertEqual(direct, material_evidence)
 
 
 if __name__=='__main__':

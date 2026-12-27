@@ -97,7 +97,13 @@ class ActivityView:
         if node in TABLE and node != Node.ROLE_MEMORY_CONSOLIDATION and isinstance(candidate, str) and candidate in materials:
             try:
                 body = json.loads(materials[candidate], object_pairs_hook=unique_json_object)
-                validate(body, result_schema(node))
+                schema_state = None
+                if last.get('collaboration_policy_ref'):
+                    schema_state = {'active_grant': view['governance']['grant'],
+                                    'host_collaboration': {'policy_ref': last['collaboration_policy_ref'],
+                                                           'stage_lifecycle': last.get('stage_lifecycle', False),
+                                                           'direct_final': node == Node.CONSTRAINT_DRAFT}}
+                validate(body, result_schema(node, schema_state))
                 if body["action"] == last.get("action"):
                     result_ref = candidate
                     invocation = copy.deepcopy(last.get("invocation"))

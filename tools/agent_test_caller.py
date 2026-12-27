@@ -8,32 +8,17 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import time
 from threading import RLock
 from uuid import uuid4
 
 from loommode.host.bootstrap import _output_path, _pinned
+from loommode.host.dispatch_accounting import DispatchAccounting, digest, publish
 from loommode.workflow.errors import WorkflowError
 
 
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-
-
-def publish(path, value):
-    path = Path(path)
-    _output_path(path.parent, path)
-    raw = (json.dumps(value, sort_keys=True, indent=2) + '\n').encode()
-    with path.open('xb') as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    return {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest()}
-
-
-class OneTaskCaller:
+class OneTaskCaller(DispatchAccounting):
     def __init__(self, host, *, config, request_pin, directory):
         self.host, self.config = host, config
         self.request_pin = request_pin
@@ -63,19 +48,19 @@ class OneTaskCaller:
     def check(self):
         if self._identity_pin is not None:
             _pinned(self._identity_pin)
-        for reference in self.config['authorities'].values():
-            _pinned(reference)
+        verifier = self.host.engine.caller_verification
+        for ref, pin in self.config['authorities'].items():
+            if ref not in verifier._refs:
+                _pinned(pin)
         if _pinned(self.request_pin)[1] != self.request_raw:
             raise WorkflowError('original setup request changed')
-        current, _ = self.host.engine.caller_verification._check(self.host.engine.authority)
+        current, _ = verifier._check(self.host.engine.authority)
         if current != self.resource or any(current[k] != v for k, v in self.identity.items()):
             raise WorkflowError('caller original resource binding changed')
         now = datetime.now(timezone.utc)
         start = datetime.fromisoformat(current['authorized_at_utc'])
         expiry = datetime.fromisoformat(current['valid_until_utc'])
-        if (not start <= now < expiry or time.monotonic() >= self.monotonic_deadline
-                or (now - start).total_seconds() >= current['limits']['total_seconds']
-                or current['limits']['max_additional_charge'] != 0):
+        if not start <= now < expiry or time.monotonic() >= self.monotonic_deadline:
             raise WorkflowError('caller fixed resource/time/route allowance unavailable')
         self.host.engine.grant()
         if self.host.stop_requested or self.host.engine.state.stage_closed:
@@ -85,42 +70,14 @@ class OneTaskCaller:
             raise WorkflowError('caller lost original Writer ownership')
         return current
 
-    def events(self):
-        _output_path(self.directory.parent, self.directory)
-        rows = []
-        previous = None
-        names = sorted(self.directory.glob('event-*.json'))
-        for ordinal, path in enumerate(names, 1):
-            if path.name != 'event-%06d.json' % ordinal:
-                raise WorkflowError('caller accounting sequence missing/conflicting; no replay')
-            _output_path(self.directory, path)
-            value = json.loads(path.read_text(encoding='utf-8'))
-            if value.get('previous') != previous or value.get('sequence') != ordinal:
-                raise WorkflowError('caller accounting chain changed; no replay')
-            rows.append(value)
-            previous = hashlib.sha256(path.read_bytes()).hexdigest()
-        if len(rows) != self._event_count or previous != self._head:
-            raise WorkflowError('caller accounting head removed/changed; no replay')
-        return rows
-
-    def append(self, kind, reservation_id, **fields):
-        rows = self.events()
-        previous = None if not rows else hashlib.sha256(
-            (self.directory / ('event-%06d.json' % len(rows))).read_bytes()).hexdigest()
-        value = {'sequence': len(rows) + 1, 'previous': previous, 'kind': kind,
-                 'reservation_id': reservation_id, 'at_utc': datetime.now(timezone.utc).isoformat(), **fields}
-        pin = publish(self.directory / ('event-%06d.json' % (len(rows) + 1)), value)
-        self._event_count += 1
-        self._head = pin['sha256']
-        return pin
-
     def reserve(self, reservation_id, **fields):
         resource = self.check()
         rows = self.events()
         if any(row['reservation_id'] == reservation_id for row in rows):
             raise WorkflowError('reservation identity cannot be reused')
         ordinal = sum(row['kind'] == 'reserve' for row in rows) + 1
-        if ordinal > resource['limits']['max_run_turns']:
+        maximum = resource['limits'].get('max_run_turns')
+        if maximum is not None and ordinal > maximum:
             raise WorkflowError('caller actual finite call allowance exhausted')
         pin = self.append('reserve', reservation_id, ordinal=ordinal, **fields)
         return ordinal, pin
@@ -144,7 +101,7 @@ class OneTaskCaller:
                     or binding.get('scope') != self.host.engine.caller_verification._input['scope']
                     or binding.get('purpose') != 'development' or binding.get('phase') != 'IMPLEMENTATION'
                     or request['valid_until_utc'] != self.resource['valid_until_utc']
-                    or request['deadline_seconds'] != self.resource['limits']['per_turn_seconds']):
+                    or request['deadline_seconds'] != self.resource['limits'].get('per_turn_seconds')):
                 raise WorkflowError('native callback request differs from actual authorization')
             self.context(binding['context_ref'])
             _pinned(request['quota_snapshot_pin'])
@@ -221,9 +178,11 @@ class OneTaskCaller:
             self.context(kwargs['thread_id'])
             if adapter.client is not client:
                 raise WorkflowError('caller client changed before dispatch')
-            deadline = min(self.resource['limits']['per_turn_seconds'],
-                           self.monotonic_deadline - time.monotonic())
-            if 'deadline_seconds' in kwargs:
+            deadline = self.monotonic_deadline - time.monotonic()
+            maximum = self.resource['limits'].get('per_turn_seconds')
+            if maximum is not None:
+                deadline = min(deadline, maximum)
+            if kwargs.get('deadline_seconds') is not None:
                 deadline = min(deadline, kwargs['deadline_seconds'])
             kwargs['deadline_seconds'] = deadline
         # Single Writer/Host serializes activities; no lock held during model call.
@@ -240,4 +199,5 @@ def install(supervisor, *, config, request_pin):
     adapter = host.engine.roles.adapter
     original = adapter.run_turn
     adapter.run_turn = lambda **kwargs: caller.run_turn(original, **kwargs)
+    supervisor.ordinary_usage_preflight = None  # The installed Caller now owns same-Client admission.
     return caller

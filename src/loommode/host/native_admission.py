@@ -134,14 +134,15 @@ class NativeExecutorAdmission:
         checks = value['checks']
         fields = {'reservation_consumed', 'limits_checked', 'chain_ordinal', 'global_ordinal',
                   'checked_at_utc', 'valid_until_utc'}
+        maximum = resource['limits'].get('max_run_turns')
         if (not isinstance(checks, dict) or set(checks) != fields
                 or checks['reservation_consumed'] is not True or checks['limits_checked'] is not True
                 or type(checks['chain_ordinal']) is not int
-                or not 1 <= checks['chain_ordinal'] <= resource['limits']['max_run_turns']
+                or checks['chain_ordinal'] < 1 or (maximum is not None and checks['chain_ordinal'] > maximum)
                 or type(checks['global_ordinal']) is not int or checks['global_ordinal'] < 1
                 or checks['valid_until_utc'] != resource['valid_until_utc']
                 or request['valid_until_utc'] != resource['valid_until_utc']
-                or request['deadline_seconds'] != resource['limits']['per_turn_seconds']):
+                or request['deadline_seconds'] != resource['limits'].get('per_turn_seconds')):
             raise WorkflowError('native caller reservation/limit check is missing or outside approval')
         observed = datetime.fromisoformat(request['observed_at_utc'])
         checked = datetime.fromisoformat(checks['checked_at_utc'])
@@ -174,7 +175,7 @@ class NativeExecutorAdmission:
         request = {'reservation_id': request_id, 'binding': exact_binding, 'model': model,
                    'reasoning_effort': effort, 'quota_snapshot_pin': quota_pin,
                    'observed_at_utc': observed, 'valid_until_utc': resource['valid_until_utc'],
-                   'deadline_seconds': resource['limits']['per_turn_seconds']}
+                   'deadline_seconds': resource['limits'].get('per_turn_seconds')}
         reservation_pin = self.reserve(copy.deepcopy(request))
         reservation, row, _ = self._reservation(reservation_pin, request)
         # Refresh originals after the trusted callback, not from its output.

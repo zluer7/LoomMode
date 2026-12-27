@@ -3,6 +3,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,18 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        # A Windows reader can briefly deny replacement. Reuse the already
+        # prepared bytes; no role, tool, Git or workflow action is replayed.
+        deadline = time.monotonic() + 0.75
+        while True:
+            try:
+                os.replace(temp, path)
+                break
+            except OSError as exc:
+                remaining = deadline - time.monotonic()
+                if getattr(exc, "winerror", None) not in {5, 32, 33} or remaining <= 0:
+                    raise
+                time.sleep(min(0.025, remaining))
     finally:
         if os.path.exists(temp):
             os.unlink(temp)

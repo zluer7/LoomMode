@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from loommode.version import __version__
-from .errors import ErrorCategory, LoomModeError, error_record
+from .errors import ErrorCategory, LoomModeError
 from loommode.tools.process_stop import stop_owned_process
 from loommode.tools.owned_job import OwnedJob
 from loommode.tools.test_runner import test_execution_control
@@ -143,6 +143,7 @@ class _ActiveTurn:
     last_activity: float | None = None
     sequence: int = 0
     trace: list[dict[str, Any]] = field(default_factory=list)
+    callback_ids: set[tuple[str, int | str]] = field(default_factory=set)
     wait_phase: str = 'ADMISSION'
 
 
@@ -188,6 +189,7 @@ class AppServerClient:
         self.cwd = cwd.resolve(strict=True)
         self.binary_info = binary_info
         self.environment = dict(environment) if environment is not None else None
+        self.launch_preflight = None
         self._launch_app_tools_bridge_present: bool | None = None
         self.failure_limits = failure_limits or FailureLimits()
         # Verified locally from pinned 0.160.1 JSON schema. Other native versions
@@ -240,6 +242,8 @@ class AppServerClient:
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "closed app-server cannot reconnect")
         if self._started:
             return
+        if self.launch_preflight is not None:
+            self.launch_preflight()
         try:
             launch_environment = dict(self.environment) if self.environment is not None else dict(os.environ)
             self._launch_app_tools_bridge_present = any(
@@ -386,6 +390,7 @@ class AppServerClient:
         client = AppServerClient(self.command, self.cwd, binary_info=self.binary_info,
             environment=self.environment, failure_limits=self.failure_limits, protocol_operations=self.protocol_operations)
         client.stop_guard = self.stop_guard
+        client.launch_preflight = self.launch_preflight
         return client
 
     def assert_usable(self) -> None:
@@ -562,7 +567,8 @@ class AppServerClient:
         with self._locked(self._request_lock, deadline):
             self._send(rpc_notification(method, params), deadline=deadline)
 
-    def request(self, method: str, params: dict[str, Any], timeout: float = 60.0) -> dict[str, Any]:
+    def request(self, method: str, params: dict[str, Any], timeout: float = 60.0, *,
+                require_object: bool = False) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
             raise LoomModeError(ErrorCategory.DEADLINE_EXCEEDED, "RPC deadline exhausted/invalid")
         deadline = time.monotonic() + timeout
@@ -589,16 +595,18 @@ class AppServerClient:
                             details={"method": method, "code": error.get("code")},
                         )
                     result = message.get("result")
+                    if require_object and not isinstance(result, dict):
+                        raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, f"RPC {method} returned no result object")
                     return result if isinstance(result, dict) else {}
 
     def run_turn(
         self, **kwargs: Any,
     ) -> RawTurnResult:
         started = time.monotonic()
-        duration = kwargs["deadline_seconds"]
-        if not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0:
-            raise LoomModeError(ErrorCategory.CONFIG_ERROR, "finite positive turn deadline required")
-        deadline = started + duration
+        duration = kwargs.get("deadline_seconds")
+        if duration is not None and (type(duration) not in (int, float) or not math.isfinite(duration) or duration <= 0):
+            raise LoomModeError(ErrorCategory.CONFIG_ERROR, "turn deadline must be absent or finite and positive")
+        deadline = started + duration if duration is not None else math.inf
         with self._locked(self._request_lock, deadline):
             self.assert_usable()
             if self._active_turn:
@@ -642,7 +650,7 @@ class AppServerClient:
         model: str,
         effort: str,
         output_schema: dict[str, Any],
-        deadline_seconds: float,
+        deadline_seconds: float | None = None,
         sandbox_policy: dict[str, Any] | None = None,
         environments: list[dict[str, Any]] | None = None,
     ) -> RawTurnResult:
@@ -728,7 +736,7 @@ class AppServerClient:
         # so a later close duration cannot be mistaken for the model deadline.
         evidence['transport_timing'] = {
             'wait_phase': state.wait_phase,
-            'deadline_seconds': state.deadline - state.started,
+            'deadline_seconds': state.deadline - state.started if math.isfinite(state.deadline) else None,
             'elapsed_before_diagnosis_ms': max(0, round((time.monotonic() - state.started) * 1000)),
             'turn_start_sent_or_uncertain': state.start_sent,
             'turn_start_acknowledged': state.turn_id is not None}
@@ -847,11 +855,25 @@ class AppServerClient:
         method = message.get("method")
         state = self._turn_state
         params = message.get("params") or {}
-        foreign = (state is None or not isinstance(params, dict) or params.get("threadId") != state.thread_id
-                   or state.turn_id is None or params.get("turnId") != state.turn_id)
-        if method != "item/tool/call" or self.dynamic_tool_handler is None or foreign or (state and state.recovering):
+        if method != "item/tool/call" or self.dynamic_tool_handler is None or state is None or state.recovering:
             self._send(rpc_error(request_id, -32601, "LoomMode host does not admit this callback"), deadline=deadline)
             return True
+        if (not isinstance(params, dict) or params.get("threadId") != state.thread_id
+                or state.turn_id is None or params.get("turnId") != state.turn_id):
+            raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, "active tool callback thread or turn mismatch")
+        call_id = params.get("callId")
+        if (type(request_id) not in (int, str) or request_id == ""
+                or ("callId" in params and (not isinstance(call_id, str) or not call_id.strip()))):
+            raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, "invalid tool callback identity")
+        # Some peers only provide the JSON-RPC id. Never dispatch an id again,
+        # even when the peer attaches a different id at the other layer.
+        ids = {("rpc", request_id)}
+        if call_id is not None:
+            ids.add(("tool", call_id))
+        if ids & state.callback_ids:
+            raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, "duplicate active tool callback")
+        state.callback_ids.update(ids)
+        params = {**params, "_loommode_rpc_request_id": request_id}
         # Only this RPC consumer receives/routes messages. The owned callback
         # worker performs host work, never consumes the app-server queue.
         outcome: list[Any] = []
@@ -887,15 +909,12 @@ class AppServerClient:
                              "host callback completion")
             worker.join(timeout=.02)
         self._check_wait(state.deadline, "host callback result publication")
-        try:
-            result = outcome[0]
-            if isinstance(result, BaseException):
-                raise result
-            success = bool(result.get("success", False))
-            output = result.get("output", {})
-        except BaseException as exc:
-            success = False
-            output = {"error": error_record(exc).as_dict()}
+        result = outcome[0]
+        if isinstance(result, BaseException):
+            # A callback exception without its receipt belongs to turn recovery.
+            raise result
+        success = bool(result.get("success", False))
+        output = result.get("output", {})
         if isinstance(output, dict) and isinstance(output.get("error"), dict) and output["error"].get("category") == ErrorCategory.TOOL_TIMEOUT.value:
             params = message.get("params") or {}
             termination = (self._stop_process() if self.process else
@@ -908,6 +927,9 @@ class AppServerClient:
             # timeout tool result would permit this model turn to continue.
             raise LoomModeError(ErrorCategory.TOOL_TIMEOUT, "host timeout stopped the current Codex invocation",
                                 details=self.last_timeout_stop)
+        if isinstance(output, dict) and output.get("effect") == "unknown":
+            raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, "host tool effects are unknown",
+                                details={"request_id": request_id, "call_id": call_id})
         self._send(
             rpc_result(
                 request_id,

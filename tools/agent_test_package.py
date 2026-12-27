@@ -62,8 +62,11 @@ def prepare(source,specification):
         if origin.endswith('.py'):ast.parse(text,filename=origin)
         selected[target]=(raw,origin)
     actual={p.relative_to(source).as_posix() for p in (source/'src').rglob('*.py')}
-    declared={origin for raw,origin in selected.values() if origin.startswith('src/') and origin.endswith('.py')}
-    if actual!=declared or len(actual)!=65:raise ValueError('complete reviewed 65-file production closure required')
+    web_assets=source/'src/loommode/host/web_assets'
+    actual.update(p.relative_to(source).as_posix() for p in web_assets.glob('*') if p.is_file())
+    declared={origin for _,origin in selected.values() if origin.startswith('src/')}
+    if not actual or actual!=declared:
+        raise ValueError('complete explicit production closure required')
     return selected
 
 
@@ -126,9 +129,9 @@ def build(source,specification,target,evidence,archive,baseline=None,source_date
     manifest={'kind':'LOOMMODE_AGENT_TEST_CANDIDATE_V1','version':version,'installed_pep440':pep440,
               'rights':'Apache-2.0','license':'Apache-2.0',
               'license_sha256':sha(official_license),'wheel_license_sha256':sha(official_license),
-              'notice':'No included upstream NOTICE or identified selected third-party attribution obligation; no redundant NOTICE created.',
+              'notice':'See LICENSE and public provider references in the included documentation.',
               'release':False,'runtime_acceptance':False,'created_utc':stamp.isoformat(),
-              'source':'LoomMode_Dev explicitly selected working-tree bytes, not HEAD archive',
+              'source':'Explicitly selected bytes from the supplied source tree.',
               'source_selected_sha256':source_digest,'c5_selected_baseline_sha256':baseline_sha,
               'hash_scheme':'Manifest excludes itself; SHA256SUMS covers payload+manifest and excludes itself; external ZIP.sha256 covers ZIP.',
               'provenance_limit':'Owner confirms independent personal development and selected Apache-2.0; public developer/copyright name: 争流儿. This records the Owner declaration, not an independent legal-title audit.',
@@ -158,7 +161,8 @@ def build(source,specification,target,evidence,archive,baseline=None,source_date
         stream.write(archive_digest+'  '+archive.name+'\n')
     result={'source_selected_sha256':source_digest,'version':version,'target':str(target),'archive':str(archive),
             'zip_sha256':archive_digest,'manifest_sha256':sha(rawmanifest),'payload_files':len(files),'directory_files':len(allfiles),
-            'production_files':65,'source_date_epoch':epoch,'wheel_command':command,'wheel_exit_status':run.returncode,
+            'production_files':sum(origin is not None and origin.startswith('src/') for _,origin in files.values()),
+            'source_date_epoch':epoch,'wheel_command':command,'wheel_exit_status':run.returncode,
             'rights':'Apache-2.0','status':'BUILT_NOT_YET_ACCEPTED'}
     (evidence/'build-result.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
     return result

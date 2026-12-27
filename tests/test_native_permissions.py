@@ -85,6 +85,31 @@ class NativePermissionsTests(unittest.TestCase):
         self.assertEqual(calls[-1][1]["sandboxPolicy"]["type"], "readOnly")
         self.assertEqual(calls[-1][1]["environments"], [])
 
+    def test_authorized_native_development_can_use_host_exact_edit(self):
+        self.adapter.config = replace(self.adapter.config, native_host_edits=True)
+        task = policy(self.repo)
+        binding = {'project': 'FX', 'stage_id': 'FX-A1', 'task_id': 'FX-A1-A0',
+                   'intent_ref': 'intent-ref', 'final_ref': 'final-ref', 'scope': ['calc.py']}
+        readonly, read_params = self.start(ContextPurpose.FRESH_REVIEW, ToolProfile.READ_ONLY_REVIEW)
+        self.assertNotIn("loommode_replace_file", {tool["name"] for tool in read_params["dynamicTools"]})
+        with patch.object(self.client, "request", return_value={"thread": {"id": "owned-native-task"}}) as rpc:
+            developer = self.adapter.start_context(workspace=self.repo, model=None, reasoning_effort=None,
+                purpose=ContextPurpose.DEVELOPMENT, tool_policy=task, task_policy=task, task_binding=binding)
+        advertised = {tool["name"] for tool in rpc.call_args.args[1]["dynamicTools"]}
+        self.assertIn("loommode_replace_file", advertised)
+        self.assertFalse({"loommode_git_stage", "loommode_git_commit"} & advertised)
+        call = {"threadId": developer.thread_id, "tool": "loommode_replace_file",
+                "arguments": {"path": "calc.py", "expected": "left - right", "replacement": "left + right"}}
+        with self.assertRaises(LoomModeError):
+            self.adapter._handle_dynamic_tool({**call, "threadId": readonly.thread_id})
+        result = self.adapter._handle_dynamic_tool(call)
+        self.assertTrue(result["success"])
+        self.assertIn("left + right", (self.repo / "calc.py").read_text())
+        self.adapter.suspend_mutations(developer.thread_id)
+        with self.assertRaises(LoomModeError):
+            self.adapter._handle_dynamic_tool(call)
+        self.assertEqual(run(["git", "rev-list", "--count", "HEAD"], self.repo).stdout.strip(), "1")
+
     def test_parent_process_cwd_is_rejected_even_when_workspace_is_allowlisted(self):
         self.client.cwd = self.root.resolve()
         with self.assertRaises(LoomModeError):

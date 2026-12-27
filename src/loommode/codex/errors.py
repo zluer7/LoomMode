@@ -52,6 +52,10 @@ class LoomModeError(Exception):
         self.record = ErrorRecord(category, message, retryable, details)
 
 
+class ToolRequestRejected(LoomModeError):
+    """The Host refused the request before starting any side-effecting action."""
+
+
 def error_record(exc: BaseException) -> ErrorRecord:
     if isinstance(exc, LoomModeError):
         return exc.record

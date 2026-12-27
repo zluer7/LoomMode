@@ -1,69 +1,39 @@
-# LoomMode 2.0.0 快速开始
+# LoomMode 2.1.0 快速开始
 
-使用普通 Windows 用户会话和 PowerShell，准备 Python 3.11 或更高版本。源码获取与受管任务需要 Git。现有构建与安装证据来自 Python 3.13.5。真实运行另需可用的 Codex app-server 和合法登录，具体版本以实际预检为准。
+## 获取并独立安装
 
-## 方式一：从 GitHub 源码安装
+从 [2.1.0 预发布](https://github.com/zluer7/LoomMode/releases/tag/v2.1.0)下载 `LoomMode-2.1.0-Work-Package.zip`、`SHA256SUMS.txt`，先用 `Get-FileHash -Algorithm SHA256` 逐项核对。解压后在包根用 `python -B tools/agent_test_integrity.py --directory .` 核对内部清单。包内包含 Python wheel、运行工具、配置、角色与现行政策。独立 wheel 安装 Python 库，GitHub 自动生成的 Source code ZIP 是 Git tag 源码，缺少已构建 wheel。开发者可以 `git clone --branch v2.1.0 https://github.com/zluer7/LoomMode.git` 后依 [BUILD.md](../BUILD.md) 构建。
 
-在你有权使用的普通本地目录克隆仓库，从仓库根目录运行。离线构建需要预先具备 pip、setuptools（至少 68）和 wheel。复现实测结果使用 Python 3.13.5、pip 25.1、setuptools 72.1.0、wheel 0.45.1。若 `$workRoot` 已存在，先改用新的目录名。
-
-```powershell
-git clone -c core.autocrlf=false https://github.com/zluer7/LoomMode.git
-Set-Location LoomMode
-python --version
-git --version
-python -m pip show setuptools wheel
-
-$workRoot = Join-Path $env:LOCALAPPDATA 'LoomMode-first-use'
-$candidateRoot = Join-Path $workRoot 'candidate'
-$evidenceRoot = Join-Path $workRoot 'verification'
-python -B tools/agent_test_package.py --source . `
-  --specification config/agent_test_package.json --target $candidateRoot `
-  --evidence (Join-Path $workRoot 'build-evidence') `
-  --archive (Join-Path $workRoot 'LoomMode-2.0.0-Agent-Test.zip') `
-  --source-date-epoch 1793318400
-```
-
-`-c core.autocrlf=false` 只用于新检出，保留构建器校验的原始文件字节，包括 `LICENSE`。也可下载 GitHub 的 `Source code (zip)`，解压后进入源码根目录，从 `python --version` 开始。构建器按选定源码清单生成工作包及同名 `.sha256`。仓库的 `SOURCE_MANIFEST.json` 与 `SOURCE_SHA256SUMS` 保留原始选定源码记录，详细工具链见 [历史构建记录](../BUILD.md)。构建完成后，从 [离线安装与核验](#离线安装与核验) 继续。
-
-## 方式二：下载正式 ZIP 或 wheel
-
-版本发布后，在 [GitHub Releases](https://github.com/zluer7/LoomMode/releases) 找到 `v2.0.0`，从 Assets 下载所需文件及 `SHA256SUMS.txt`。在下载目录执行 `Get-FileHash -Algorithm SHA256 -LiteralPath <已下载的文件>`，逐个与同一 Release 的校验值比对。校验一致后再解压或安装。
-
-- `LoomMode-2.0.0-Agent-Test.zip` 是完整工作包，包含 wheel、工具、配置、角色和定向测试。`Agent-Test` 是构建格式沿用的名称。选用 Release Assets 中的这个 ZIP。GitHub 自动生成的 `Source code (zip)` 走源码路线。
-- `loommode-2.0.0-py3-none-any.whl` 是 Python 包，与 ZIP 内的 wheel 字节相同。已有完整 ZIP 时无需再下载。只有 wheel 时，可以验证安装及导入，受管任务仍需要完整工作包提供的工具和配置。
-
-将 ZIP 解压到新目录，把 `$candidateRoot` 指向含 `MANIFEST.json` 的解压根，并为 `$evidenceRoot` 选择一个独立的新目录。ZIP 内部分文件保留构建时的候选状态和交接措辞。本流程使用 Release 校验文件与包内 `MANIFEST.json`、`SHA256SUMS`，无需历史交接件 `HANDOFF.json`。真实任务的配置见 [受管单任务指南](MANAGED_TASK.md)。
-
-包内 `MANIFEST.json` 的 `release=false` 表示构建时生成的是待发布的冻结产物，GitHub 发布状态以 Release 页面为准。`runtime_acceptance=false` 表示该构建清单未记录真实项目运行验收，安装和只读预检可以照常进行。保留这些字段原值，才能继续校验原始 ZIP 和清单。
-
-## 离线安装与核验
-
-使用完整工作包时，先运行包内完整性检查，再设置 `$wheelPath`。
+在普通 Windows 用户会话使用 Git 和 Python 3.11 或以上。推荐 Objective 的无网络固定测试使用一套独立安装的 Windows CPython 3.13 基础解释器，以及 2.1.0 已核验的 Windows x64 Codex 0.160.1 可执行文件。实际 START 需要现有可用 Codex 订阅及本项目授权。
 
 ```powershell
-python -B "$candidateRoot\tools\agent_test_integrity.py" --directory $candidateRoot
-$wheelPath = Join-Path $candidateRoot 'wheels\loommode-2.0.0-py3-none-any.whl'
+python -m venv C:\lm-env
+C:\lm-env\Scripts\python.exe -m pip install --no-index --no-deps .\wheels\loommode-2.1.0-py3-none-any.whl
+C:\lm-env\Scripts\python.exe -c "from importlib.metadata import version; print(version('loommode'))"
 ```
 
-只安装独立 wheel 时，先按上文校验下载文件，将 `$wheelPath` 指向该文件的绝对路径，并为 `$evidenceRoot` 选择一个独立的新目录。随后执行以下命令。ZIP 和 wheel 均需用 Python 环境与以下步骤完成安装，受管运行还需项目配置。
+下文命令从解压的工作包或 tag 检出根运行。可以用已验证的隔离环境 Python 替换命令中的 `python`。受管测试解释器须固定到完整基础安装中的 `python.exe`。
+
+## 准备一项新的 Objective
+
+1. 选独立且已有正常 Git 初始提交的工作区。为 Records、运行状态及授权输入准备三个独立目录。新项目可用 `git init` 并提交自己的初始源码，现有项目使用 Owner 认可的干净起点。
+2. 将 [目标示例](../config/objective_owner.example.json)、[资源示例](../config/objective_resources.example.json) 和 [装配请求示例](../config/objective_setup.example.json) 复制到本机管理目录。按 Owner 的真实决定填写目标、验收、开发目录、排除项、有效资源期限和是否授权精确本地提交。推荐路径要求该 Git 授权。保持未来任务、系列及后继阶段列表为空，仅填入场 Stage。
+3. 用 `Get-FileHash -Algorithm SHA256` 固定两份 Owner 原件、实际 Codex 二进制和测试 Python。Owner 原件使用 UTF-8 无 BOM。资源的 `scope_sha256` 使用 Objective SHA-256，且 `scope_ref` 为 `objective`。请求的 `readable_paths` 仅列所需的额外只读相对文件。开发的可读和可写目录来自原 Objective；固定测试发现入口为 `tests/test_*.py`。
+4. 生成惰性配置。目标目录应尚不存在，且与源码、Records 和运行目录分离。该命令检查原件、内置 B7 生命周期政策、配套角色、固定工具和版本，无模型派发。
 
 ```powershell
-python -m venv "$evidenceRoot\venv"
-$testPython = Join-Path $evidenceRoot 'venv\Scripts\python.exe'
-& $testPython -m pip install --no-index --no-deps $wheelPath
-& $testPython -I -B -c "import loommode, importlib.metadata; from loommode.version import __version__; print(loommode.__file__, __version__, importlib.metadata.version('loommode'))"
+python -B tools/agent_test_setup.py --request C:\project-inputs\request.json --target C:\project-inputs\preview
+$digest = (Get-FileHash C:\project-inputs\preview\bootstrap.json -Algorithm SHA256).Hash.ToLower()
+python -B tools/loommode_bootstrap_preflight.py --config C:\project-inputs\preview\bootstrap.json --sha256 $digest
 ```
 
-检查每条命令的结果。导入路径应位于新 venv，两个版本值均为 `2.0.0`。完整工作包可运行 `python -B "$candidateRoot\tools\loommode.py" --help` 核对命令入口。需要离线定向测试时，参考 [构建时安装指南第 2 节](Agent_Test_Install.md#2-offline-install-and-tests-no-model) 的 `agent_test_verify.py` 示例。该检查使用合成协议进程。
+## 启动、观察和关停
 
-## 交给 Codex 协助安装
+获得本项目真实授权后，用同一请求在新的管理目录创建启动配置。将 `$ownerDigest` 设为已核实的 Objective 原件 SHA-256。准备与打开页面并不会自行发出 START。
 
-把源码目录，或下载的 ZIP／wheel 和 `SHA256SUMS.txt` 交给 Codex，复制 [INSTALL_WITH_CODEX.txt](../INSTALL_WITH_CODEX.txt) 中的提示词。两种路线都可以用它来完成安装准备。
+```powershell
+python -B tools/agent_test_setup.py --request C:\project-inputs\request.json --target C:\project-inputs\approved --activate --owner-source-sha256 $ownerDigest
+python -B tools/loommode_ui.py --project C:\project-inputs\approved\canonical\SETUP.json
+```
 
-## 配置并启动受管单任务
-
-按 [受管单任务指南](MANAGED_TASK.md) 准备项目、原始 Owner 指令、任务范围、固定测试和资源限制。为 Workspace、Records、Runtime、原始输入和生成输入选择各自的独立目录。工作包附带配置示例，需填写实际项目、路径和授权来源。
-
-先用 `agent_test_setup.py` 生成 inert 配置，检查其来源摘要并运行 `loommode_bootstrap_preflight.py`。实际授权齐备后，在另一个新目录生成 active 配置。按指南用 active binding 启动 canonical 前台 Host，在 `start` 指定 `automatic=false`。逐次调用 `advance`，每次等待当前 Worker 结束并核对状态后继续。
-
-确认原始 Promoter 结果为 `TASK_ACCEPTED` 且节点到达 `COMMIT_AUTHORIZATION` 后，停止推进并正常关闭原 Host。Git 提交由 Owner 按项目需要另行处理。遇到未知调用终态时保留现有状态与改动，避免重放。详见 [支持说明](SUPPORT.md)。
+在网页选择项目，核对原目标后点击「启动委托」。正常操作以 Stage 为托管单位，AI 团队按进度规划 Task。网页可关闭后重连。停止后台须通过已有 Host 控制并核对安全回执。 [运行控制与人工 Gate](Decision_Entry.md) · [页面操作及可选通知](Local_Web_Console.md)

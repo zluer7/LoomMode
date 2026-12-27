@@ -1,6 +1,6 @@
 # 技术架构
 
-LoomMode 将角色的专业判断、Engine 的节点控制、Host 的实际运行核验放在不同组件中。2.0.0 的首发入口使用本地 Python 工具与 Codex app-server。
+LoomMode 将角色的专业判断、Engine 的节点控制、Host 的实际运行核验放在不同组件中。2.1.0 的推荐入口使用本地 Python 工具与 Codex App Server 托管整体目标。
 
 | 组件 | 责任与源码入口 |
 | --- | --- |
@@ -17,4 +17,4 @@ Promoter 提出任务意图，Constraint 草拟可执行范围，Discussant 独�
 
 Host 在绑定的工作区和上下文核对授权来源、可用资源及 Writer 租约。Engine 根据节点验证角色返回及必要产物。摘要用于绑定字节身份，Owner 授权和测试结果仍须来自相应原件。遇到未知副作用时保留状态和证据，停止受影响的执行。
 
-首发运行以手动单任务为界。读到真实 `TASK_ACCEPTED` 且到达 `COMMIT_AUTHORIZATION` 时停止推进并正常关闭 Host。跨设备兼容、连续托管、第三方后端和通用恢复的验证边界见 [支持说明](SUPPORT.md)。
+新 Objective 由团队自主形成 Stage 计划及 Task，在实际父授权内接续工作。独立审查、固定测试、真实接受和检查点由各自的环节核验。2.0.0 的历史入口使用手动单任务。各路线的验证边界见 [支持说明](SUPPORT.md)。

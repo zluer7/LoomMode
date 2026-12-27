@@ -62,7 +62,7 @@ class DelegationRequest:
             identity(value)
         from loommode.workflow.governance import scope_name
         scope = scope_name(self.scope)
-        if scope in {'SERIES', 'MAJOR_PHASE', 'EXPLICIT_BOUNDED_SCOPE'}:
+        if scope in {'SERIES', 'MAJOR_PHASE', 'EXPLICIT_BOUNDED_SCOPE', 'OBJECTIVE'}:
             if not self.scope_id or not self.authority_ref or not self.authority_sha256 or not re.fullmatch('[0-9a-f]{64}', self.authority_sha256):
                 raise WorkflowError('broader scope requires explicit scope identity and Owner authority digest')
             identity(self.scope_id)

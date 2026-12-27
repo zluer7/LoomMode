@@ -1,0 +1,20 @@
+{
+  "origin": "OWNER_OBJECTIVE_GRANT",
+  "scope": "OBJECTIVE",
+  "scope_id": "replace-with-approved-objective",
+  "project": "EXAMPLE",
+  "workspace": "REPLACE_WITH_APPROVED_ABSOLUTE_GIT_WORKSPACE",
+  "major_phase": "EXAMPLE-A",
+  "stage_ids": [],
+  "series_ids": [],
+  "task_ids": [],
+  "relationships": {},
+  "goal": "REPLACE_WITH_OWNER_APPROVED_GOAL",
+  "acceptance": "REPLACE_WITH_OWNER_APPROVED_ACCEPTANCE",
+  "exclusions": "REPLACE_WITH_OWNER_APPROVED_EXCLUSIONS",
+  "development_paths": {
+    "readable_trees": ["app", "tests"],
+    "writable_trees": ["app", "tests"],
+    "excluded_paths": ["app/private"]
+  }
+}

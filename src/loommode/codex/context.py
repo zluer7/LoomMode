@@ -59,6 +59,7 @@ class ContextRecord:
     resource_state: ResourceState = ResourceState.RETAINED
     protection: str | None = None
     release_receipt: dict[str, Any] | None = None
+    session_retirement: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         value = asdict(self)
@@ -160,8 +161,30 @@ class ContextRegistry:
             record.updated_at = utc_now()
             self._save()
 
+    def retire_session(self, thread_id: str, receipt: dict[str, Any]) -> None:
+        with self._lock:
+            record = self.get(thread_id)
+            record.session_retirement = dict(receipt)
+            self._save()
+
     def all(self) -> tuple[ContextRecord, ...]:
         return tuple(self._records.values())
+
+    def standing_sessions(self, run_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            result = []
+            for record in self._records.values():
+                binding = record.activity_metadata or {}
+                if binding.get('stage_session_run_id') != run_id:
+                    continue
+                retirement = record.session_retirement or {}
+                result.append({'stage': binding['stage'], 'role': binding['role'],
+                    'thread_id': record.thread_id, 'model': record.model,
+                    'state': record.resource_state.value, 'turn_id': record.last_turn_id,
+                    'terminal_status': record.last_terminal_status, 'archive': retirement.get('native'),
+                    'retirement_reason': retirement.get('reason'),
+                    'replacement': binding.get('session_replacement')})
+            return result
 
     def retain_current_references(self, thread_ids: set[str]) -> None:
         # Pins preserve only the finite current State references, not old history.

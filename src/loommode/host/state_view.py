@@ -23,13 +23,17 @@ ALIASES = {"DECISION_PLAN": "DECISION", "REPORT_RESULT": "DECISION", "SYNC_APPLI
            "OWNER_REQUEST": "DECISION", 'MAJOR_PHASE_PROMOTION': 'DECISION',
            'DECISION_HANDOFF': 'DECISION', 'DECISION_MEDIATION_RESULT': 'DECISION', 'DECISION_NOTICE': 'DECISION',
            'SYNC_RESULT': 'DECISION', 'PROGRAM_INPUT': 'DECISION', 'ISSUE_REPAIR_REQUEST': 'DECISION',
-           'HOST_TASK_FAILURE': 'DECISION', 'HOST_STAGE_FAILURE': 'DECISION', 'HOST_ALLOWANCE_FAMILY': 'DECISION',
+           'HOST_OPERATION_BLOCK': 'DECISION', 'HOST_TASK_FAILURE': 'DECISION', 'HOST_STAGE_FAILURE': 'DECISION', 'HOST_ALLOWANCE_FAMILY': 'DECISION',
            'HOST_ALLOWANCE_CONSUMPTION': 'DECISION', 'HOST_ALLOWANCE_GRANT': 'DECISION',
+           'HOST_DECISION_TASK_DIRECTION': 'DECISION', 'HOST_DECISION_TASK_RETURN': 'DECISION',
+           'HOST_FINITE_STAGE_HANDOFF': 'DECISION', 'OBJECTIVE_PLAN_REVISION': 'DECISION',
+           'HOST_STAGE_SOFT_WINDOW_POLICY': 'DECISION',
            'HOST_ALLOWANCE_HISTORY': 'DECISION',
            'HOST_CALLER_RELAY_VERIFICATION': 'DECISION',
            'HOST_NATIVE_EXECUTOR_ADMISSION': 'DECISION',
            'HOST_REPORT_OUTPUT_BINDING': 'DECISION',
-           'ROLE_OUTPUT': 'DECISION', 'DECISION_RESOLVED_OUTPUT': 'DECISION'}
+           'ROLE_OUTPUT': 'DECISION', 'DECISION_RESOLVED_OUTPUT': 'DECISION',
+           'TASK_DISCUSSION_REQUIRED': 'DECISION', 'MEMORY_NO_CANDIDATES': 'ROLE_EXPERIENCE'}
 READ_ERRORS = (WorkflowError, LoomModeError, OSError, ValueError, TypeError)
 
 
@@ -112,7 +116,12 @@ class StatusSnapshot:
         elif gate["owner_accepted"]:
             lines.append("Owner 已接受本 Stage。")
         elif view.get('governance', {}).get('stage_closed'):
-            lines.append("本 Stage 已按无反对窗口完成关闭；未记录 Owner approval。")
+            events = view['governance']['soft_window_events']
+            if any(event.get('node') == 'SOFT_ACCEPTANCE_WAIT' and event.get('outcome') == 'POLICY_DISABLED'
+                   for event in events):
+                lines.append("本 Stage 按受信无窗策略完成机器关闭。Owner 明示接受仍独立记录。")
+            else:
+                lines.append("本 Stage 已按无反对窗口完成关闭；未记录 Owner approval。")
         elif view['node'] == 'SOFT_ACCEPTANCE_WAIT':
             lines.append("最终 Decision 收尾已完成，正在等待 soft acceptance 窗口；本 Stage 尚未关闭。")
         elif view['node'] == 'SOFT_REVIEW_WAIT':
@@ -437,6 +446,9 @@ class StateProjection:
             'decision_handoff_ref': state.decision_handoff_ref, 'mediation_result_ref': state.mediation_result_ref,
             'latest_decision_notice_ref': state.latest_decision_notice_ref, 'owner_window_refs': list(state.owner_window_refs)}
         view['gate']['available_events'] = events.get(state.current_node, [])
+        window_refs = state.artifact_refs.get('HOST_STAGE_SOFT_WINDOW_POLICY', [])
+        if window_refs:
+            view['governance']['soft_window_policy_ref'] = window_refs[-1]
         view['owner_notice'] = None
         if state.latest_decision_notice_ref:
             ref = state.latest_decision_notice_ref

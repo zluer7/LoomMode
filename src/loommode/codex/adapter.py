@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import json
+import math
 import os
 from collections import deque
 from functools import wraps
@@ -22,6 +23,9 @@ from .app_server import AppServerClient, BinaryPolicy
 from .context import ContextPurpose, ContextRecord, ContextRegistry, ResourceState
 from .errors import ErrorCategory, ErrorRecord, LoomModeError, error_record
 from .schema import TASK_RESULT_SCHEMA, StructuredResult, parse_result
+
+
+_MODEL_GIT_MUTATIONS = frozenset({'loommode_git_stage', 'loommode_git_commit'})
 
 
 BUILTIN_TOOL_CONFIG: dict[str, Any] = {
@@ -58,19 +62,29 @@ def _serialized(method):
 class AdapterConfig:
     default_model: str = "gpt-6.1-sol"
     default_reasoning_effort: str = "low"
-    default_turn_deadline_seconds: float = 420.0
+    default_turn_deadline_seconds: float | None = None
     rpc_timeout_seconds: float = 90.0
     builtin_shell_enabled: bool = False
     executor_workspace_development: bool = False
     live_context_limit: int = 12
+    host_bounded_development: bool = False
+    native_host_edits: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.host_bounded_development) is not bool or (self.host_bounded_development
+                                                            and self.executor_workspace_development):
+            raise LoomModeError(ErrorCategory.CONFIG_ERROR, "Host-bounded and native development are exclusive")
+        if type(self.native_host_edits) is not bool or (self.native_host_edits and not self.executor_workspace_development):
+            raise LoomModeError(ErrorCategory.CONFIG_ERROR, "Host edits alongside native tools require native development")
         if self.builtin_shell_enabled:
             raise LoomModeError(
                 ErrorCategory.CONFIG_ERROR,
                 "global shell toggle is unsupported; select Executor workspace development explicitly",
             )
-        if self.default_turn_deadline_seconds <= 0 or self.rpc_timeout_seconds <= 0:
+        deadline = self.default_turn_deadline_seconds
+        if ((deadline is not None and (type(deadline) not in (int, float) or not math.isfinite(deadline) or deadline <= 0))
+                or type(self.rpc_timeout_seconds) not in (int, float) or not math.isfinite(self.rpc_timeout_seconds)
+                or self.rpc_timeout_seconds <= 0):
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "Adapter timeouts must be positive")
         if type(self.live_context_limit) is not int or not 7 <= self.live_context_limit <= 32:
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "live Context limit must be 7..32")
@@ -243,6 +257,7 @@ class ThinCodexAdapter:
                 if record.owner_id != self.owner_id:
                     raise LoomModeError(ErrorCategory.CONFIG_ERROR, "Context ownership changed before retirement")
                 if record.resource_state != ResourceState.RELEASED:
+                    self._retire_stage_session(record, reason="OWNED_RUNTIME_CLOSE")
                     self.registry.resource(thread_id, ResourceState.RETIRED)
                     self.registry.resource(thread_id, ResourceState.RELEASABLE)
             self.client.close()
@@ -289,7 +304,7 @@ class ThinCodexAdapter:
             reasons.append("host callback process/tree/IO release is unproved")
         process = self.client.process
         alive = bool(process and process.poll() is None)
-        if self._connected and not self._closed and not alive:
+        if self._connected and not self._closed and getattr(self, 'uses_child_process', True) and not alive:
             reasons.append("connected Adapter child exited unexpectedly; no restart/replay")
         for thread_id in self._owned:
             record = self.registry.get(thread_id)
@@ -335,6 +350,30 @@ class ThinCodexAdapter:
         self._runtime(thread_id)
         self.registry.resource(thread_id, ResourceState.RETAINED, protection=reason)
 
+    def _retire_stage_session(self, record, *, reason: str) -> None:
+        if (not (record.activity_metadata or {}).get('stage_session_run_id')
+                or record.session_retirement):
+            return
+        archive = {'logical': 'RETIRED', 'native': 'NOT_ATTEMPTED', 'reason': reason}
+        if self._closed and not self.client.process:
+            return
+        if (not record.protection and not self.client._transport_failure
+                and getattr(self.client.binary_info, 'version', None) == '0.160.1'):
+            try:
+                self.client.request('thread/archive', {'threadId': record.thread_id},
+                                    timeout=min(15.0, self.config.rpc_timeout_seconds), require_object=True)
+            except LoomModeError as exc:
+                details = exc.record.details or {}
+                archive.update(native='REJECTED' if details.get('method') == 'thread/archive' else 'UNVERIFIED',
+                               rpc_code=details.get('code'), category=exc.record.category.value)
+            else:
+                archive['native'] = 'ACKNOWLEDGED'
+        try:
+            self.registry.retire_session(record.thread_id, archive)
+        except OSError:
+            # Optional observation. The verified resource lifecycle still owns retirement.
+            pass
+
     @_serialized
     def release_context(self, thread_id: str, *, reason: str) -> dict[str, Any]:
         if self._active_context or self.client._active_turn:
@@ -354,6 +393,7 @@ class ThinCodexAdapter:
             self.registry.resource(thread_id, ResourceState.RETIRED)
             self.registry.resource(thread_id, ResourceState.RELEASABLE)
         try:
+            self._retire_stage_session(record, reason=reason)
             receipt = {"reason": reason, "process_epoch": self._created_processes,
                        **self.client.release_thread(thread_id,
                         timeout=min(15.0, self.config.rpc_timeout_seconds))}
@@ -392,6 +432,12 @@ class ThinCodexAdapter:
     @property
     def renewal_due(self) -> bool:
         return bool(self._retired_resident)
+
+    @property
+    def stage_session_renewal_due(self) -> bool:
+        # Stage close can invoke all four roles in one Worker. Keep allocation
+        # space for that bounded mechanical operation within the existing cap.
+        return bool(self._retired_resident) and len(self._owned) >= self.config.live_context_limit - 4
 
     @_serialized
     def renew_process(self) -> dict[str, Any]:
@@ -450,6 +496,19 @@ class ThinCodexAdapter:
     def native_workspace_development(self) -> bool:
         return self.config.executor_workspace_development
 
+    @property
+    def host_owned_checkpoint(self) -> bool:
+        return self.native_workspace_development or self.config.host_bounded_development
+
+    def _allows_dynamic_tool(self, name: str, runtime: BoundedToolRuntime | None = None) -> bool:
+        if self.native_workspace_development:
+            if name == "loommode_replace_file":
+                return bool(self.config.native_host_edits and runtime and runtime.task_binding
+                            and runtime.profile == ToolProfile.BOUNDED_DEVELOPMENT
+                            and runtime.phase == ToolPhase.IMPLEMENTATION and runtime.policy.required_test_ids != ())
+            return name in READ_ONLY_TOOLS
+        return not (self.config.host_bounded_development and name in _MODEL_GIT_MUTATIONS)
+
     def preflight_task_policy(self, policy: ToolPolicy, task_binding: dict[str, Any] | None = None) -> None:
         policy.preflight()
         ref = policy.normal_supply_authority_ref
@@ -506,8 +565,20 @@ class ThinCodexAdapter:
 
     def _native_setup(self, workspace: Path, profile: ToolProfile) -> dict[str, Any]:
         if not self.native_workspace_development:
+            instructions = ("Native execution is disabled. Use the supplied LoomMode tools within their declared workspace "
+                            "and targets. Return the required output schema.")
+            if self.config.host_bounded_development:
+                instructions = (
+                    "The Codex filesystem sandbox is read-only and native execution is disabled. LoomMode dynamic tools "
+                    "are application calls handled by the owning Host under its own current Task policy. For an approved "
+                    "implementation activity, use the supplied loommode_replace_file for exact edits to approved existing "
+                    "files, loommode_create_file when supplied for approved new files, and loommode_run_test for "
+                    "the approved fixed tests. This applies only when the current frozen "
+                    "Task and effective Host tool policy allow that operation. Follow the current role's restrictions; "
+                    "review and no-change activities may not edit. Respect all actual Host denials and unresolved effects. "
+                    "The Host handles accepted checkpoints. Return the required output schema.")
             return {"sandbox": "read-only", "environments": [], "config": BUILTIN_TOOL_CONFIG,
-                    "developerInstructions": "Native execution is disabled. Use the supplied LoomMode tools within their declared workspace and targets. Return the required output schema."}
+                    "developerInstructions": instructions}
         if workspace != self.client.cwd:
             raise LoomModeError(ErrorCategory.WORKSPACE_ERROR,
                                 "native server process cwd must equal the authorized project workspace")
@@ -521,6 +592,13 @@ class ThinCodexAdapter:
                      "Execute the approved Task autonomously within its declared project workspace and scope. Implement and test; do not modify outside the workspace, push, merge or release. Ordinary local dependency/fixture supply requires the current Task's explicit Host authorization. It does not grant credential access, paid services, production, remote modification or Authority change; preserve their explicit authorization/Gates. Do not stage or commit; the Host handles Task commit after acceptance. Return the required output schema."
                      if development else
                      "Read-only role/review. Inspect supplied materials and actual code with authorized read/test tools. Return content; the Host saves artifacts. Findings grant no repair permission. Do not modify, stage, commit, push, merge or release.")}
+        if development and self.config.native_host_edits:
+            setup["developerInstructions"] += (
+                " For an authorized existing-file edit, use the supplied loommode_replace_file when it fits "
+                "the effective frozen Task. Native tools are another configured capability when actually usable. "
+                "If a tool fails, inspect the actual result and choose an allowed means within the same Task. "
+                "Do not repeat an uncertain write. Use loommode_run_test for Host fixed test evidence."
+            )
         if not development:
             setup["environments"] = []
         return setup
@@ -604,7 +682,7 @@ class ThinCodexAdapter:
         no_tools: bool = False,
     ) -> ContextHandle:
         if type(no_tools) is not bool or (no_tools and (purpose == ContextPurpose.DEVELOPMENT
-                or tool_policy.readable_paths or tool_policy.writable_paths or tool_policy.test_specs
+                or tool_policy.readable_paths or tool_policy.writable_paths or tool_policy.test_specs or tool_policy.development
                 or tool_policy.stageable_paths or tool_policy.commit_messages)):
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, 'no-tools context requires an empty read-only policy')
         if no_tools:
@@ -636,10 +714,14 @@ class ThinCodexAdapter:
         runtime = BoundedToolRuntime(tool_policy)
         if task_policy:
             runtime.configure_task(task_policy, task_binding=task_binding)
-        setup = self._native_setup(canonical, tool_policy.profile)
-        dynamic_tools = runtime.dynamic_tools()
-        if self.native_workspace_development:
-            dynamic_tools = [tool for tool in dynamic_tools if tool["name"] in READ_ONLY_TOOLS]
+        setup = self._native_setup(canonical, ToolProfile.READ_ONLY_REVIEW
+                                   if runtime.policy.required_test_ids == () else tool_policy.profile)
+        dynamic_tools = [tool for tool in runtime.dynamic_tools() if self._allows_dynamic_tool(tool["name"], runtime)]
+        if tool_policy.development is not None:
+            # These calls belong to one Host-owned role context. Nested Codex
+            # contexts cannot use the parent's scoped Host callbacks.
+            features = {**setup["config"]["features"], "multi_agent": False, "multi_agent_v2": False}
+            setup = {**setup, "config": {**setup["config"], "features": features}}
         if no_tools:
             dynamic_tools = []
             activity_metadata = {**(activity_metadata or {}), 'no_tools': 'true'}
@@ -724,7 +806,8 @@ class ThinCodexAdapter:
             self.preflight_task_policy(runtime.policy, runtime.task_binding)
         if runtime.profile != tool_profile or record.tool_profile != tool_profile.value:
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "resume tool profile does not match context")
-        setup = self._native_setup(canonical, runtime.profile)
+        setup = self._native_setup(canonical, ToolProfile.READ_ONLY_REVIEW
+                                   if runtime.policy.required_test_ids == () else runtime.profile)
         # Pinned thread/resume has no environments field; turn/start controls it.
         setup.pop("environments", None)
         response = self.client.request(
@@ -753,6 +836,25 @@ class ThinCodexAdapter:
             tool_profile=record.tool_profile,
             runtime_metadata=self.runtime_metadata(),
         )
+
+    @_serialized
+    def prepare_stage_session(self, thread_id: str, *, policy: ToolPolicy, model: str) -> bool:
+        """Check a standing thread before dispatch; False proves no business turn was attempted."""
+        record, runtime = self.registry.get(thread_id), self._runtime(thread_id)
+        if record.model != model or runtime.stage_policy != policy or runtime.task_binding is not None:
+            return False
+        if thread_id in self.client.loaded_threads():
+            return True
+        try:
+            handle = self.resume_context(thread_id=thread_id, workspace=policy.workspace,
+                                         tool_profile=policy.profile)
+        except LoomModeError as exc:
+            details = exc.record.details or {}
+            if details.get('method') != 'thread/resume' or type(details.get('code')) is not int:
+                raise
+            self.assert_healthy()
+            return False
+        return handle.model == model
 
     @_serialized
     def authorize_development(self, thread_id: str) -> ContextRecord:
@@ -808,6 +910,7 @@ class ThinCodexAdapter:
                 self._assert_no_mcp_tools(thread_id)
             native_development = (self.native_workspace_development
                                   and runtime.profile == ToolProfile.BOUNDED_DEVELOPMENT
+                                  and runtime.policy.required_test_ids != ()
                                   and runtime.phase == ToolPhase.IMPLEMENTATION)
             normal_supply = native_development and runtime.policy.normal_supply_authority_ref is not None
             if normal_supply:
@@ -851,13 +954,9 @@ class ThinCodexAdapter:
                     "Codex turn did not complete successfully",
                     details={"status": terminal.status, "turn_error": terminal.error},
                 )
-            if runtime.has_fatal_failure_since(audit_index):
-                category = next(
-                    ErrorCategory(item.error_category)
-                    for item in audit
-                    if item.error_category is not None
-                )
-                raise LoomModeError(category, "a bounded host tool call failed")
+            for item in audit:
+                if item.error_category is not None and not (item.correctable and item.effect == "not_started"):
+                    raise LoomModeError(ErrorCategory(item.error_category), "a bounded host tool call blocked publication")
             self.last_safe_observation['stage']='parser_schema'
             try:
                 structured = result_validator(terminal.final_text) if result_validator else parse_result(terminal.final_text)
@@ -952,10 +1051,10 @@ class ThinCodexAdapter:
     @_serialized
     def host_checkpoint(self, thread_id: str, *, paths: list[str], message: str,
                         binding: dict[str, Any] | None) -> dict[str, Any]:
-        """Native disposition selection uses the same Host proof as legacy."""
+        """Select a checkpoint disposition using the current runtime's Host proof."""
         runtime = self._runtime(thread_id)
         runtime.assert_usable()
-        if not self.native_workspace_development or runtime.phase != ToolPhase.COMMIT_AUTHORIZED:
+        if not self.host_owned_checkpoint or runtime.phase != ToolPhase.COMMIT_AUTHORIZED:
             raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "accepted Host checkpoint phase required")
         return self.task_proof(thread_id).checkpoint(paths=paths, message=message, binding=binding)
 
@@ -1017,8 +1116,11 @@ class ThinCodexAdapter:
         if (self.registry.get(thread_id).activity_metadata or {}).get('no_tools') == 'true':
             raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, 'no-tools Decision context denies tool calls')
         runtime.assert_usable()
-        if self.native_workspace_development and params.get("tool") not in READ_ONLY_TOOLS:
-            raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "model Host mutation tools are disabled in native mode")
+        name = params.get("tool")
+        if not isinstance(name, str):
+            raise LoomModeError(ErrorCategory.TRANSPORT_ERROR, "invalid dynamic tool request")
+        if not self._allows_dynamic_tool(name, runtime):
+            raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "model tool is disabled in this execution mode")
         return runtime.handle_call(params)
 
     def _runtime(self, thread_id: str) -> BoundedToolRuntime:

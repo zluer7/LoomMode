@@ -19,5 +19,8 @@ license-files = ["LICENSE"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"loommode.host" = ["web_assets/*.html", "web_assets/*.js", "web_assets/*.css"]
+
 [tool.setuptools.dynamic]
 version = {attr = "loommode.version.__version__"}

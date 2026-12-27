@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import os
+import shutil
 import math
 import hashlib
 import json
@@ -10,10 +12,12 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from loommode.workflow.errors import WorkflowError
 from urllib.parse import urlsplit, urlunsplit
 
 from loommode.codex.errors import ErrorCategory, LoomModeError
 from .filesystem import normalize_relative
+from .development import project_path, reject
 from .test_runner import CommandResult
 
 
@@ -55,27 +59,63 @@ class GitRuntime:
         commit_messages: tuple[str, ...],
         timeout_seconds: float = 30.0,
         output_limit: int = 32_000,
+        managed: bool = False,
     ) -> None:
         self.workspace = workspace.resolve(strict=True)
         self.stageable = frozenset(normalize_relative(path) for path in stageable)
         self.commit_messages = frozenset(commit_messages)
         self.timeout_seconds = timeout_seconds
         self.output_limit = output_limit
+        self.managed = managed
+        self._project_commit = None
+        self.executable = shutil.which("git") if managed else "git"
+        if not self.executable:
+            raise reject("approved local Git is unavailable")
         probe = self._run(("rev-parse", "--is-inside-work-tree"))
         if probe.exit_code != 0 or probe.stdout.strip() != "true":
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, "workspace is not a Git worktree")
+        if managed:
+            self.require_no_filters()
 
-    def _run(self, args: tuple[str, ...]) -> CommandResult:
+    def require_no_filters(self):
+        result = self._run(("config", "--name-only", "--get-regexp", r"^filter\."))
+        if result.exit_code != 1 or result.stdout or result.stderr or result.truncated:
+            raise reject("managed checkpoints require Git without external content filters")
+
+    @staticmethod
+    def project_changes(inventory, files):
+        paths = []
+        for row in inventory["status"].split("\0"):
+            if not row:
+                continue
+            if not row.startswith((" M ", "?? ")):
+                raise reject("Git has an unsupported or pre-existing working-tree effect")
+            path = project_path(row[3:])
+            if not files.permits(path, write=True):
+                raise reject("Git has changes outside the approved Task paths")
+            paths.append(path)
+        return sorted(set(paths))
+
+    def _run(self, args: tuple[str, ...], *, data: bytes | None = None) -> CommandResult:
         started = time.monotonic()
+        environment = None
+        prefix = ()
+        if self.managed:
+            environment = {key: value for key, value in os.environ.items()
+                           if not key.upper().startswith("GIT_")}
+            environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            prefix = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
+                      "-c", "commit.gpgsign=false", "-c", "core.safecrlf=false",
+                      "-c", "diff.external=", "--literal-pathspecs")
+        io = ({"stdin": subprocess.DEVNULL, "text": True, "encoding": "utf-8", "errors": "replace"}
+              if data is None else {"input": data})
         try:
             process = subprocess.run(
-                ["git", *args],
+                [self.executable, *prefix, *args],
+                env=environment,
                 cwd=str(self.workspace),
-                stdin=subprocess.DEVNULL,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                **io,
                 timeout=self.timeout_seconds,
                 check=False,
                 shell=False,
@@ -83,6 +123,8 @@ class GitRuntime:
         except subprocess.TimeoutExpired as exc:
             raise LoomModeError(ErrorCategory.TOOL_TIMEOUT, "Git operation timed out") from exc
         stdout, stderr = process.stdout, process.stderr
+        if data is not None:
+            stdout, stderr = (value.decode("utf-8", errors="replace") for value in (stdout, stderr))
         truncated = len(stdout) + len(stderr) > self.output_limit
         if truncated:
             stdout = stdout[: self.output_limit // 2]
@@ -107,19 +149,22 @@ class GitRuntime:
         return result
 
     def status(self) -> CommandResult:
-        return self._require_success(self._run(("status", "--porcelain=v1")), "status")
+        return self._require_success(self._run(("--no-optional-locks", "status", "--porcelain=v1")), "status")
 
-    def inventory(self) -> dict[str, object]:
+    def inventory(self, *, exact_untracked: bool = False) -> dict[str, object]:
         """Complete, path-only checkpoint facts; unknown directories are not opened.
 
         Any untracked/ignored directory is a dirty fact, rather than something
         this Host recursively reads to decide who owns it.
         """
+        if self.managed:
+            self.require_no_filters()
+
         def read(args: tuple[str, ...]) -> str:
             # Read-only inventories neither stage nor convert working files.
             # Avoid safecrlf's conversion warning for legitimate LF edits while
             # retaining autocrlf normalization and rejecting every other stderr.
-            result = self._require_success(self._run(("-c", "core.fsmonitor=false", "-c",
+            result = self._require_success(self._run(("--no-optional-locks", "-c", "core.fsmonitor=false", "-c",
                                                        "core.untrackedCache=false", "-c",
                                                        "core.safecrlf=false", *args)), "inventory")
             if result.truncated or result.timed_out or result.stderr.strip() or "\ufffd" in result.stdout:
@@ -136,13 +181,20 @@ class GitRuntime:
         index = read(("ls-files", "--stage", "-z"))
         tracked = read(("ls-files", "--cached", "-z"))
         flags = read(("ls-files", "-v", "-z"))
+        status_options = ("--untracked-files=all", "--no-renames") if exact_untracked else ("--untracked-files=normal",)
         return {"workspace": str(self.workspace), "branch": branch, "head": head,
                 "index": [p for p in index.split("\0") if p],
                 "tracked": [p for p in tracked.split("\0") if p],
                 "flags": [p for p in flags.split("\0") if p],
-                "status": read(("status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=matching")),
-                "index_diff": read(("diff", "--cached", "--name-only", "-z")),
-                "worktree_diff": read(("diff", "--name-only", "-z"))}
+                "status": read(("status", "--porcelain=v1", "-z", "--ignored=matching", *status_options)),
+                "index_diff": read(("diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-only", "-z")),
+                "worktree_diff": read(("diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z"))}
+
+    def project_diff(self, paths):
+        if not self.managed or not paths:
+            raise reject("project diff requires observed file paths")
+        return self._require_success(self._run(("diff", "--no-ext-diff", "--no-textconv",
+                                                "--no-color", "--", *paths)), "project diff")
 
     def diff(self, *, cached: bool = False) -> CommandResult:
         args = ("diff", "--cached") if cached else ("diff",)
@@ -173,6 +225,37 @@ class GitRuntime:
             raise LoomModeError(ErrorCategory.TOOL_EXECUTION_ERROR, "staged path inventory was truncated")
         return tuple(path.replace("\\", "/") for path in result.stdout.split("\0") if path)
 
+    def index_lock_state(self) -> str:
+        """Observe Git's current lock path without opening or removing a lock."""
+        try:
+            lock = self._run(('rev-parse', '--path-format=absolute', '--git-path', 'index.lock'))
+            path = Path(lock.stdout.strip())
+            if lock.exit_code or lock.truncated or lock.stderr.strip() or not path.is_absolute():
+                return 'UNVERIFIED'
+        except (OSError, ValueError, LoomModeError):
+            return 'UNVERIFIED'
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return 'ABSENT'
+        except OSError:
+            return 'UNVERIFIED'
+        return 'PRESENT'
+
+    def stage_readiness(self, paths: list[str]) -> dict[str, object]:
+        """Check the exact target without writing the index."""
+        if not paths or len(paths) != len(set(paths)) or not set(paths) <= self.stageable:
+            raise WorkflowError('readiness requires exact authorized checkpoint paths')
+        lock_state = self.index_lock_state()
+        if lock_state != 'ABSENT':
+            return {'ready': False, 'reason': 'INDEX_BUSY' if lock_state == 'PRESENT' else 'INDEX_STATE_UNVERIFIED',
+                    'index_lock': lock_state, 'paths': paths}
+        result = self._run(('--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false',
+                            'add', '--dry-run', '--ignore-missing', '--', *paths))
+        return {'ready': result.exit_code == 0 and not result.truncated and not result.stderr.strip(),
+                'reason': 'EXACT_STAGE_PROBE', 'index_lock': lock_state,
+                'paths': paths, 'exit_code': result.exit_code}
+
     def stage(self, paths: list[str]) -> dict[str, object]:
         normalized = tuple(normalize_relative(path) for path in paths)
         if not normalized or len(set(normalized)) != len(normalized):
@@ -184,8 +267,55 @@ class GitRuntime:
                 "one or more stage paths are not authorized",
                 details={"denied": denied},
             )
-        result = self._require_success(self._run(("add", "--", *normalized)), "exact stage")
+        if self.managed:
+            self.require_no_filters()
+        result = self._require_success(self._run(("--literal-pathspecs", "add", "--", *normalized)), "exact stage")
         return {"paths": list(normalized), "staged_files": list(self.staged_files()), "exit_code": result.exit_code}
+
+    def _project_git(self, args, *, data=None):
+        result = self._require_success(self._run(args, data=data), args[0])
+        if result.truncated or result.stderr.strip() or "\ufffd" in result.stdout:
+            raise LoomModeError(ErrorCategory.TOOL_EXECUTION_ERROR, "incomplete managed Git evidence")
+        return result.stdout
+
+    def prepare_project_commit(self, start, contents):
+        """Bind the proposed tree to verified bytes, using Git's own clean conversion."""
+        if not self.managed or not contents or set(contents) != self.stageable:
+            raise reject("the exact tested Git path set is required")
+        self.require_no_filters()
+        expected = {}
+        for row in start["index"]:
+            header, path = row.split("\t", 1)
+            mode, oid, _ = header.split()
+            expected[path] = (mode, oid)
+        for path, data in contents.items():
+            mode = expected.get(path, ("100644", None))[0]
+            oid = self._project_git(("hash-object", "--path=" + path, "--stdin"), data=data).strip()
+            expected[path] = (mode, oid)
+        self._project_commit = (start["head"], "refs/heads/" + start["branch"], expected)
+
+    def _commit_project(self, message, staged):
+        if self._project_commit is None or set(staged) != self.stageable:
+            raise reject("managed commit lacks the exact tested tree binding")
+        parent, branch, expected = self._project_commit
+        if self._project_git(("symbolic-ref", "HEAD")).strip() != branch:
+            raise reject("current Git branch changed before the checkpoint")
+        tree = self._project_git(("write-tree",)).strip()
+        actual = {}
+        for entry in self._project_git(("ls-tree", "-r", "-z", tree)).split("\0"):
+            if entry:
+                header, path = entry.split("\t", 1)
+                mode, _, oid = header.split()
+                actual[path] = (mode, oid)
+        if actual != expected:
+            raise reject("staged tree differs from the tested content and original index")
+        # Commit the checked immutable tree, not a later read of the index.
+        commit = self._project_git(("-c", "user.name=LoomMode Runtime", "-c",
+                                    "user.email=loommode-runtime@invalid.local",
+                                    "commit-tree", tree, "-p", parent, "-m", message)).strip()
+        self._project_git(("update-ref", "-m", "LoomMode accepted checkpoint", branch, commit, parent))
+        return CommitReceipt(commit_hash=commit, message=message, staged_files=staged,
+                             final_status=self.status().stdout)
 
     def commit(self, message: str) -> CommitReceipt:
         if message not in self.commit_messages:
@@ -200,6 +330,8 @@ class GitRuntime:
                 "commit contains unauthorized staged paths",
                 details={"denied": denied},
             )
+        if self.managed:
+            return self._commit_project(message, staged)
         result = self._run(
             (
                 "-c",
@@ -221,7 +353,7 @@ class GitRuntime:
         )
 
 
-def require_clean_inventory(value: object, *, workspace: str, scope: list[str]) -> None:
+def require_clean_inventory(value: object, *, workspace: str, scope: list[str], allow_new_paths: bool = False) -> None:
     """Conservative no-change boundary, including hidden index flags."""
     keys = {"workspace", "branch", "head", "index", "tracked", "flags", "status", "index_diff", "worktree_diff"}
     if not isinstance(value, dict) or set(value) != keys:
@@ -240,7 +372,9 @@ def require_clean_inventory(value: object, *, workspace: str, scope: list[str]) 
     for row, path, flag in zip(value["index"], value["tracked"], value["flags"]):
         if not re.fullmatch(r"(?:100644|100755) (?:[0-9a-f]{40}|[0-9a-f]{64}) 0\t" + re.escape(path), row) or flag != "H " + path:
             raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "no-change excludes sparse, hidden, conflicted and non-file index entries")
-    if not scope or any(normalize_relative(p) != p or p not in value["tracked"] for p in scope):
+    if not scope or any((normalize_relative(p) != p if not p.endswith("/") else
+                         not allow_new_paths or project_path(p[:-1]) + "/" != p)
+                        or (not allow_new_paths and p not in value["tracked"]) for p in scope):
         raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "no-change requires explicit tracked-file Task scope")
 
 
@@ -252,6 +386,23 @@ def _known_test_launch(value, spec, workspace):
     """
     if value is None:
         return True
+    if isinstance(value, dict) and value.get("isolation") == "FIXED_CODEX_MXC_PROJECT_SNAPSHOT_NO_NETWORK":
+        from .project_test import CODEX_SHA256
+        from .sandbox_test import PYTHON_SHA256, _digest
+        required = {"isolation", "cwd", "argv", "test_id", "spec_sha256", "source_sha256",
+                    "binary_sha256", "python_sha256", "control_directory", "plan_sha256",
+                    "record", "record_sha256"}
+        if set(value) != required or any(not isinstance(value[k], str) for k in required - {"argv"}):
+            return False
+        plan = {k: v for k, v in value.items() if k not in {"record", "record_sha256", "plan_sha256"}}
+        recorded = {**plan, "plan_sha256": value["plan_sha256"]}
+        raw = (json.dumps(recorded, sort_keys=True, default=str) + "\n").encode()
+        return (value["test_id"] == spec["test_id"] and value["spec_sha256"] == _digest(spec)
+                and value["binary_sha256"] == CODEX_SHA256 and value["python_sha256"] == PYTHON_SHA256
+                and re.fullmatch(r"[0-9a-f]{64}", value["source_sha256"]) is not None
+                and value["plan_sha256"] == _digest(plan)
+                and value["record_sha256"] == hashlib.sha256(raw).hexdigest()
+                and Path(value["record"]).parent == Path(value["control_directory"]))
     fields = {'test_id', 'spec_sha256', 'request_fingerprint', 'policy_sha256', 'argv', 'cwd',
               'environment', 'binary_sha256', 'python_sha256', 'control_directory',
               'host_identity_sha256', 'root_import_index', 'root_import_bootstrap',
@@ -327,7 +478,9 @@ def require_no_commit_evidence(value: object, *, binding: dict[str, object] | No
                 or len(actual[key]) != len(set(actual[key]))):
             raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "no-commit scope/artifact inventory is unknown")
     policy = value["policy"]
-    if (not isinstance(policy, dict) or set(policy) != {"allow_no_dev_change", "writable_paths", "stageable_paths", "commit_messages", "fixed_tests"}
+    fields = {"allow_no_dev_change", "writable_paths", "stageable_paths", "commit_messages", "fixed_tests"}
+    directory_scope = isinstance(policy, dict) and policy.get("directory_scope") is True
+    if (not isinstance(policy, dict) or set(policy) != fields | ({"directory_scope"} if directory_scope else set())
             or policy["allow_no_dev_change"] is not True or policy["writable_paths"] != actual["scope"]
             or not isinstance(policy["stageable_paths"], list) or not policy["stageable_paths"]
             or not isinstance(policy["commit_messages"], list) or len(policy["commit_messages"]) != 1
@@ -338,7 +491,7 @@ def require_no_commit_evidence(value: object, *, binding: dict[str, object] | No
             or len(policy["stageable_paths"]) != len(set(policy["stageable_paths"]))):
         raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "no-commit does not have an explicit applicable policy")
     for inventory in (value["task_start_inventory"], value["verified_inventory"]):
-        require_clean_inventory(inventory, workspace=actual["workspace"], scope=actual["scope"])
+        require_clean_inventory(inventory, workspace=actual["workspace"], scope=actual["scope"], allow_new_paths=directory_scope)
     if value["task_start_inventory"] != value["verified_inventory"]:
         raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "no-commit baseline changed")
     test_ids = []

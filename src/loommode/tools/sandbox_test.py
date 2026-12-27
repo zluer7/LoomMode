@@ -8,14 +8,15 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
-PYTHON = Path('S:/Anaconda/python.exe')
+PYTHON = Path(sys.base_prefix) / 'python.exe'
 PYTHON_SHA256 = '388fe2cffda8a134e7d7dc4e978f7c478857ece6b69694daecbed25e51ec633a'
-PYTHON_RUNTIME = tuple('S:/Anaconda/' + p for p in (
+PYTHON_RUNTIME = tuple((PYTHON.parent / p).as_posix() for p in (
     'python.exe', 'python313.dll', 'python3.dll', 'vcruntime140.dll',
     'vcruntime140_1.dll', 'Lib', 'DLLs', 'zlib.dll'))
-RUNTIME_DENIED = ('S:/Anaconda/Lib/site-packages', 'S:/Anaconda/Lib/ensurepip')
+RUNTIME_DENIED = tuple((PYTHON.parent / 'Lib' / p).as_posix() for p in ('site-packages', 'ensurepip'))
 
 def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
@@ -202,7 +203,7 @@ def sandbox_test_plan(request, spec, *, working_root, records_root):
                 'PSModuleAnalysisCachePath': str(temporary / 'ModuleAnalysisCache')})
     env.update({'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONNOUSERSITE': '1'})
     plan = SandboxTestPlan(spec.test_id, _digest(asdict(spec)), request.fingerprint,
-        _digest({'policy': asdict(request.policy), 'permissions': permissions}), tuple(command),
+        _digest({'policy': request.policy.identity_fields(), 'permissions': permissions}), tuple(command),
         workspace, tuple(sorted(env.items())), BINARY_SHA256, PYTHON_SHA256, directory,
         _digest(ManagedNativeHost._identity()), root_index, bootstrap,
         hashlib.sha256(bootstrap.encode()).hexdigest())

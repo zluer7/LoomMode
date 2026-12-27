@@ -114,6 +114,10 @@ class CallerVerificationTests(unittest.TestCase):
         self.assertEqual(self.scene.engine.state.current_node, 'DISCUSS_NORMAL')
         call = next(c for c in self.scene.adapter.prompts if '\nACTIVITY: CONSTRAINT_DRAFT\n' in c['prompt'])
         material = supplied(call['prompt'])
+        governance = json.loads(material['HOST_GOVERNANCE'])
+        self.assertEqual(governance['optional_prerequisites'], {
+            'caller_source_verification': 'ENABLED', 'caller_notice_relay': 'NOT_APPLICABLE',
+        })
         fact = json.loads(material['HOST_CALLER_VERIFICATION'])
         self.assertEqual(fact['context_ref'], call['thread_id'])
         self.assertEqual(fact['intent_ref'], state.formal_task_intent_ref)

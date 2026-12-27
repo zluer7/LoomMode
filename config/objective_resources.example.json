@@ -1,0 +1,15 @@
+{
+  "origin": "OWNER_FINITE_RUN_RESOURCES",
+  "project": "EXAMPLE",
+  "workspace": "REPLACE_WITH_APPROVED_ABSOLUTE_GIT_WORKSPACE",
+  "scope_ref": "objective",
+  "scope_sha256": "REPLACE_WITH_OWNER_OBJECTIVE_SHA256",
+  "caller_id": "REPLACE_WITH_APPROVED_CALLER_ID",
+  "authorized_at_utc": "REPLACE_WITH_ACTUAL_START_IN_ISO_8601",
+  "valid_until_utc": "REPLACE_WITH_ACTUAL_EXPIRY_IN_ISO_8601",
+  "limits": {},
+  "route": "existing_chatgpt_subscription_codex_app_server",
+  "local_commit_authorized": false,
+  "records_root": "REPLACE_WITH_APPROVED_ABSOLUTE_RECORDS_DIRECTORY",
+  "runtime_root": "REPLACE_WITH_APPROVED_ABSOLUTE_RUNTIME_DIRECTORY"
+}

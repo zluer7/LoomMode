@@ -15,7 +15,7 @@ from threading import Event
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from loommode.codex.errors import ErrorCategory, LoomModeError
+from loommode.codex.errors import ErrorCategory, LoomModeError, ToolRequestRejected
 from .filesystem import WorkspaceGuard, normalize_relative
 from .process_stop import stop_owned_process
 from .owned_job import OwnedJob
@@ -28,7 +28,8 @@ _TEST_ISOLATION: ContextVar[dict | None] = ContextVar('loommode_test_isolation',
 @contextmanager
 def test_isolation(plans):
     from .sandbox_test import SandboxTestPlan
-    if not plans or any(type(p) is not SandboxTestPlan for p in plans.values()):
+    from .project_test import ProjectTestPlan
+    if not plans or any(type(p) not in (SandboxTestPlan, ProjectTestPlan) for p in plans.values()):
         raise RuntimeError('trusted sandbox plans required; no ordinary fallback')
     token = _TEST_ISOLATION.set(dict(plans))
     try:
@@ -132,11 +133,14 @@ class FixedTestRunner:
             raise LoomModeError(ErrorCategory.CONFIG_ERROR, 'test cwd is not a directory')
         return cwd
 
-    def run(self, test_id: str) -> CommandResult:
+    def run(self, test_id: str, *, require_cleanup: bool = False) -> CommandResult:
         spec = self.specs.get(test_id)
         if spec is None:
-            raise LoomModeError(ErrorCategory.TOOL_PERMISSION_ERROR, "test id is not authorized")
-        self.preflight(test_id)
+            raise ToolRequestRejected(ErrorCategory.TOOL_PERMISSION_ERROR, "test id is not authorized")
+        try:
+            self.preflight(test_id)
+        except LoomModeError as exc:
+            raise ToolRequestRejected(exc.record.category, exc.record.message, retryable=True) from exc
         cwd = self._cwd(spec)
         control = _TEST_CONTROL.get()
         plans = _TEST_ISOLATION.get()
@@ -178,8 +182,8 @@ class FixedTestRunner:
                 termination['unknown_side_effect'] = True
                 result = replace(result, timed_out=True, termination=termination)
             return result
-        if control is not None:
-            return self._run_controlled(spec, cwd, control)
+        if control is not None or require_cleanup:
+            return self._run_controlled(spec, cwd, control or (time.monotonic() + spec.timeout_seconds, Event()))
         started = time.monotonic()
         process = subprocess.Popen(
                 list(spec.argv),

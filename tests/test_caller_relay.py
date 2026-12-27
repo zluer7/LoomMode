@@ -103,6 +103,8 @@ class CallerRelayTests(unittest.TestCase):
         for activity in ('TASK_SELECTION','CONSTRAINT_DRAFT','DISCUSS_NORMAL','CONSTRAINT_FINALIZE'):
             call = next(c for c in self.scene.adapter.prompts if '\nACTIVITY: '+activity+'\n' in c['prompt'])
             material = supplied(call['prompt'])
+            governance = json.loads(material['HOST_GOVERNANCE'])
+            self.assertEqual(governance['optional_prerequisites']['caller_notice_relay'], 'ENABLED')
             fact = json.loads(material[self.verifier.label])
             self.assertEqual(fact['context_ref'], call['thread_id'])
             self.assertEqual(fact['verification_ref'], ref)
@@ -110,6 +112,7 @@ class CallerRelayTests(unittest.TestCase):
             self.assertEqual(fact['active_task_id'], None if activity == 'TASK_SELECTION' else 'FX-A1-A0')
             self.assertNotIn('CALLER_LOCAL_NOTICE_RELAY_CAPTURE', call['prompt'])
         fresh = supplied(self.scene.adapter.prompts[0]['prompt'])
+        self.assertEqual(json.loads(fresh['HOST_GOVERNANCE'])['optional_prerequisites']['caller_notice_relay'], 'ENABLED')
         self.assertNotIn(self.verifier.label, fresh)
         self.assertNotIn(ref, fresh)
 
@@ -182,6 +185,25 @@ class CallerRelayTests(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             self.host.advance(1)
         self.assertEqual(len(self.scene.adapter.prompts),before)
+
+    def test_source_drift_during_selection_refused_before_intent_publication(self):
+        self.capture()
+        self.expire()
+        engine = self.scene.engine
+        invoke = engine.roles.invoke
+
+        def selected_then_source_changes(*args, **kwargs):
+            reply = invoke(*args, **kwargs)
+            Path(self.pin['path']).write_text('revoked after the selection turn', encoding='utf-8')
+            return reply
+
+        before = len(self.scene.adapter.prompts)
+        with patch.object(engine.roles, 'invoke', side_effect=selected_then_source_changes):
+            with self.assertRaises(WorkflowError):
+                self.host.advance(1)
+        self.assertEqual(len(self.scene.adapter.prompts), before + 1)
+        self.assertIsNone(engine.state.formal_task_intent_ref)
+        self.assertEqual(engine.state.used_task_ids, [])
 
     def test_saved_verification_cannot_replace_missing_original_source(self):
         self.capture()

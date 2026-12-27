@@ -1,489 +1,167 @@
 {
-  "kind": "SELECTED_REBUILD_SOURCE",
-  "version": "2.0.0",
-  "release": false,
-  "source_selected_sha256": "26476e885b9d99322fff29b667b507890d38bb8e7f25d7a4719e1247ea1f413f",
-  "source_date_epoch": 1793318400,
-  "files": {
-    "BUILD.md": {
-      "sha256": "2e0429e10c6a5481eef2fa99c27a1df963e5642ae202384986bfda92fcd98450",
-      "bytes": 1393
-    },
-    "CONTRIBUTING.md": {
-      "sha256": "64cb857e3371ac50ad5fbac9d5c676483e1f489d5a2d2b55a4da3940936ec468",
-      "bytes": 1966
-    },
-    "LICENSE": {
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "bytes": 11358
-    },
-    "pyproject.toml": {
-      "sha256": "6aa96dc4c92bfcb1ad62bb725bf3a9177c353a004c9ef5044aff1acc298946d8",
-      "bytes": 618
-    },
-    "TRADEMARK.md": {
-      "sha256": "b7cd431f4657dda64c5dc3858815972b1700a267f1610cc6e6ba47683df2a3f5",
-      "bytes": 1478
-    },
-    "config/agent_test_package.json": {
-      "sha256": "d8a8af56dda3f4fc05069e1cbaaed1c0f34c06c986d8e603a24e7cad4fee87de",
-      "bytes": 13777
-    },
-    "config/agent_test_request.example.json": {
-      "sha256": "b938d0c90d8eaf2ae10a55f22fd46e7be3ef67276dcc4fbac784954eb5f174a9",
-      "bytes": 1451
-    },
-    "config/agent_test_resource.example.json": {
-      "sha256": "b544424d73bd7a3d136c2b839d3baf0f55c5e8b34c8c7a72c598177ff23fc9c4",
-      "bytes": 683
-    },
-    "config/canonical_binding.example.json": {
-      "sha256": "40fac40b127243be0b4facc12b5f7152042d9b4d0026ffc1317f942e9dc8785e",
-      "bytes": 729
-    },
-    "config/codex_bootstrap.example.json": {
-      "sha256": "6d58851992c5ec23dd8a04bcb241b2c8a1f7d5325b7f81f28499d32b2e468cb2",
-      "bytes": 2275
-    },
-    "docs/Agent_Test_Dependencies.md": {
-      "sha256": "cd4f5b55c8c10ff2e5a8361c35fc9b1c012df5826ec7db20ebd0e6165b83654c",
-      "bytes": 2376
-    },
-    "docs/Agent_Test_Install.md": {
-      "sha256": "50d85db81530fade2300e8d6ebc8d445a4701f1fee039cf24b7df7dbf3ee30e3",
-      "bytes": 20769
-    },
-    "docs/Agent_Test_README.md": {
-      "sha256": "b6ab9d60164178c13b48ae97a6448bf8b3c263ed450d7560fcd3f0b6c64c51eb",
-      "bytes": 3427
-    },
-    "docs/Agent_Test_Release_Notes.md": {
-      "sha256": "51b8dad63addca7058941730326dd09a4e194027a9d16a592ce6c687db8fcaa7",
-      "bytes": 3732
-    },
-    "docs/Agent_Test_Rights.md": {
-      "sha256": "da2aded4cf2eccaef3a65eda297116879963f7a8712b5c8ce36988c0440daa12",
-      "bytes": 1815
-    },
-    "docs/Retest_ISSUES_TEMPLATE.md": {
-      "sha256": "c9aad3716752d4cab3ac028606bfa9ce2afb9391e038175307ffd8afa6e39705",
-      "bytes": 589
-    },
-    "docs/Retest_KNOWN_ISSUES.md": {
-      "sha256": "c99dfe484567a6f3e5a22054116f93365e51ef46147a053168c10218c125797a",
-      "bytes": 1989
-    },
-    "docs/Retest_START_HERE_zh.md": {
-      "sha256": "b466bb48702d8f82b4abb3e64e0f81c1c32c444f5145cf4dfabf5cc7ffb06f6a",
-      "bytes": 2207
-    },
-    "docs/Retest_TEST_REPORT_TEMPLATE.md": {
-      "sha256": "65e6e36f16c3db7972e1389ca0bf7b0297d2771dade8aa4f2f83e5d1b7029eda",
-      "bytes": 1695
-    },
-    "src/loommode_binding.py": {
-      "sha256": "105153eec1643dfd36019ee511dcdc0b2fcd6fff7c919f02db40ccecd10341e2",
-      "bytes": 37686
-    },
-    "tests/fake_workflow_adapter.py": {
-      "sha256": "01620bddfd4fced050aacd18d3a8591016644478ec735fe0f4dd6679462dd17f",
-      "bytes": 5747
-    },
-    "tests/support.py": {
-      "sha256": "074b3eb0b4f1be24b742e0fbce97afd32e6f45b78ef78560adf9219d55b4f030",
-      "bytes": 1385
-    },
-    "tests/test_agent_test_diagnostics.py": {
-      "sha256": "e08442d3e5a843ba54399ce1881de8b1758063dfc4e342dd913a19ed75b474c9",
-      "bytes": 12529
-    },
-    "tests/test_agent_test_package.py": {
-      "sha256": "bd2688f2411e2811e3f2dc80ad282ca881d6482c213ef55d453d30902eaab6bf",
-      "bytes": 14831
-    },
-    "tests/test_bootstrap_namespace.py": {
-      "sha256": "f85cb12be6f439ffc4d1f2c7c63a3dc42c87dc2e0f631cebecb3652083940e38",
-      "bytes": 5063
-    },
-    "tests/test_caller_relay.py": {
-      "sha256": "6773b776d842a047ecd79a65fe4094f4da34268c813ee81a527e3adefe9682ed",
-      "bytes": 27633
-    },
-    "tests/test_caller_verification.py": {
-      "sha256": "586399560d92eab8ca0cadc7746113297efa00433cfbfb224eeb34932f626792",
-      "bytes": 18029
-    },
-    "tests/test_canonical_relay_factory.py": {
-      "sha256": "4e7fbecddc4c3ef06b103e874d48951b21b448ac9c3132f50f828b936dde5040",
-      "bytes": 12964
-    },
-    "tests/test_first_native_correction.py": {
-      "sha256": "8d174c802412c703099744bfcba40e3105c6b86251641ddf245221dbe714b483",
-      "bytes": 7944
-    },
-    "tests/test_handoff_correction.py": {
-      "sha256": "905374b7e411bf85dfb72851d1ed5c026600eed58ab8e4fd6639c8768ad85475",
-      "bytes": 16950
-    },
-    "tests/test_host_execution_handoff.py": {
-      "sha256": "51f66263ba0e8566e06db925678bfd0e7428d47d995d068943208d39a947f6df",
-      "bytes": 18347
-    },
-    "tests/test_native_executor_admission.py": {
-      "sha256": "da5a65c423f4a6d46a9e695d59df482396c7a526502a0a7a2c5f42570de85d20",
-      "bytes": 34494
-    },
-    "tests/test_native_permissions.py": {
-      "sha256": "5b11b577d6cc4894a1af8b6e4b5e5933906cb91086ed0e0eaff3321630a3f3e1",
-      "bytes": 22814
-    },
-    "tests/test_native_test_receipts.py": {
-      "sha256": "bea4a91de566d9ab4c0de5773f076c071fa11b12ae7446eb467525718c3fa3fe",
-      "bytes": 11794
-    },
-    "tests/test_no_dev_change.py": {
-      "sha256": "3f444e9838c3a7deb418bbb3e2909d9e722e03a672386d1534a2dc047a68adc2",
-      "bytes": 41531
-    },
-    "tests/test_post_acceptance_stop.py": {
-      "sha256": "c0210ff6d9ff79cc306dd7ffbd906bef4a105ec97fe498309daa6f2c409da61a",
-      "bytes": 13018
-    },
-    "tests/test_public_bootstrap.py": {
-      "sha256": "6da0e40df3d23fad96da09246d7d134fbc6c2473af972d5ca07b5c6bb2325c37",
-      "bytes": 14663
-    },
-    "tests/test_workflow_runtime.py": {
-      "sha256": "6277243ac9e64da70e5e34eeb3b3f014d3a02eeaf2f8a312d1fba4b87aa6abaa",
-      "bytes": 18963
-    },
-    "tests/workflow_support.py": {
-      "sha256": "9dab56207cdce1290e6dcabe52d5d4389f9110ca90c96bb69267eb27529950b5",
-      "bytes": 12753
-    },
-    "tests/__init__.py": {
-      "sha256": "d3f9689b67ae2badf102d00cf45bc8daea3eda73b24bf02a002d881e901d8c8e",
-      "bytes": 32
-    },
-    "tools/agent_test_caller.py": {
-      "sha256": "86975f91fd462e6088397259edc43cb82c4cc9dd2705367f28b5c72667edc765",
-      "bytes": 13711
-    },
-    "tools/agent_test_handoff.py": {
-      "sha256": "ec8db44a5773c1cd9f42d2323ae24d0cc0b5ed9704a09810d3a05197575f772a",
-      "bytes": 3987
-    },
-    "tools/agent_test_integrity.py": {
-      "sha256": "90e68077ab35ced63b21293e1db12e24fb8c04bc28c7d79d2c9e9ea502fbbeea",
-      "bytes": 4711
-    },
-    "tools/agent_test_package.py": {
-      "sha256": "fd8cce6aa812e93fc11b0771767939f507ac1c1a864c65386531759c03d11261",
-      "bytes": 11417
-    },
-    "tools/agent_test_setup.py": {
-      "sha256": "e9499cd2ec71397748bdd14fb004b24d87e468cbc21459850ef77ac2e6e96ff8",
-      "bytes": 8680
-    },
-    "tools/agent_test_verify.py": {
-      "sha256": "cf2a4cd19ff1b8076bed960f7cf6d2f7a5249323e02f4b44d94d1b57f5ebf95b",
-      "bytes": 9998
-    },
-    "tools/loommode.py": {
-      "sha256": "b94a98bd5b44f6c5659c409322eb3904793214948d0f8a7332a1a5ff8296a223",
-      "bytes": 469
-    },
-    "tools/loommode_binding.py": {
-      "sha256": "c8813847f844f77607466dbf7ee2fe57b9c62d1af0c76d970aa639f6ede1850e",
-      "bytes": 2293
-    },
-    "tools/loommode_bootstrap_preflight.py": {
-      "sha256": "1bb2e18f41fe1adb94f428a0d8257efa90f08481d454488116e7f77afcd2b7af",
-      "bytes": 998
-    },
-    "tools/loommode_codex_factory.py": {
-      "sha256": "67905eabff0f8ddb0e1b696cbb1186ab141ceddd932033ad7cb5875d83502dd5",
-      "bytes": 1427
-    },
-    "tools/loommode_work_package.py": {
-      "sha256": "91cfad6a868ce6d841bf5a968af82e1a856437a057397125d11817ea74637b2d",
-      "bytes": 4443
-    },
-    "tests/fixtures/fake_app_server.py": {
-      "sha256": "0e0ba86644715f7e54c30d999db66c06f6e21c3559e2ae91b232eec301d2b0eb",
-      "bytes": 9016
-    },
-    "src/loommode/distribution.py": {
-      "sha256": "06d46c20f11805797569fc59df0fa1584c4bd418856251e7095981c7926dbc82",
-      "bytes": 32973
-    },
-    "src/loommode/version.py": {
-      "sha256": "ed39c5e0c8af4f41d0834e29af03fc164b0014be24594b4dc4f42a23516dd07b",
-      "bytes": 104
-    },
-    "src/loommode/__init__.py": {
-      "sha256": "541a89e9ad194e36cbf32e754224c2b0f090dffd0880fd27901106125d9fc3e6",
-      "bytes": 73
-    },
-    "src/loommode/codex/adapter.py": {
-      "sha256": "24ab7e6d29698419cb71eacc477d66acb9e09a488461d0fe1a72a5494d83994d",
-      "bytes": 57237
-    },
-    "src/loommode/codex/app_server.py": {
-      "sha256": "65a1901e9f3afa42433b18ed9a121f3c062e58512eba79e72e98644ba43132d7",
-      "bytes": 49515
-    },
-    "src/loommode/codex/context.py": {
-      "sha256": "2d15fdbb216284c911cf32daf46b676f547aa83bac3df08a758546ce6b146e97",
-      "bytes": 8352
-    },
-    "src/loommode/codex/errors.py": {
-      "sha256": "0073acf49dae1cd9f7adc162a4cded513f737b90d6fd5679a9254f44bcd151fd",
-      "bytes": 1754
-    },
-    "src/loommode/codex/protocol.py": {
-      "sha256": "01773b51ce09d45d1cd6c82a22ab7fdbf7f70ed461d1eef95fd9cc923413df32",
-      "bytes": 3498
-    },
-    "src/loommode/codex/schema.py": {
-      "sha256": "b7c5c7c07cb61c2c1c747cfff6e258d44e2a27ddf520795b974b21f688498f4c",
-      "bytes": 3688
-    },
-    "src/loommode/codex/__init__.py": {
-      "sha256": "28ef12026b9ada473987e86d6228ec3f2e4830c004f71a01cf0e9455f7ce3752",
-      "bytes": 190
-    },
-    "src/loommode/host/activity.py": {
-      "sha256": "d5ffd865405a01d9a4719758902791a2a9bb5f1ef608ffa69bbfb0c6fd79cb6d",
-      "bytes": 6893
-    },
-    "src/loommode/host/bootstrap.py": {
-      "sha256": "d63566f412ead3d08b6050205e030ebb39c4c6499fa9c1692bdc1d9acdbb05cd",
-      "bytes": 29198
-    },
-    "src/loommode/host/caller_relay.py": {
-      "sha256": "4a2935f4d9cb00be192afa97809013141b4a03171dd517e85a39e58ecd92f335",
-      "bytes": 16210
-    },
-    "src/loommode/host/canonical.py": {
-      "sha256": "450b839484d6479c8945d8cb991dca3569eccfb70cfc8e0c8d565e6b26ba6cf4",
-      "bytes": 36318
-    },
-    "src/loommode/host/cli.py": {
-      "sha256": "36637cc5be945853483877f97eeb848671ab47516f0d3e4d3e2e5dd1c34a1a46",
-      "bytes": 5210
-    },
-    "src/loommode/host/decision.py": {
-      "sha256": "39c9909a7478fc2cb4811382cab06f9742fb9c99527164deea01bfb2212cfb6b",
-      "bytes": 5323
-    },
-    "src/loommode/host/driver.py": {
-      "sha256": "9283accb03dacf64f2dc7101fc6605699b82f1b1ab4e12323909dab1310d64d0",
-      "bytes": 44136
-    },
-    "src/loommode/host/forward.py": {
-      "sha256": "bd34e5c08a576a377b960bfcb6e202bc219fb9e4682b864d4cd4b9144869b273",
-      "bytes": 55511
-    },
-    "src/loommode/host/implementation.py": {
-      "sha256": "e2ecad3980e4436efc3ce510ae0d70c1bd1c0c690c2158c51ea91bea953dc77e",
-      "bytes": 9727
-    },
-    "src/loommode/host/interactive.py": {
-      "sha256": "01227aa81e0bff0a28f6cba65f252d4fb6c8545fadbc5fbda8e199abd8e3e027",
-      "bytes": 10468
-    },
-    "src/loommode/host/managed_native.py": {
-      "sha256": "52d3a2eb189ef04ceb25222f304e6fd27fc102a79acb3e23d9f4ec5464e9cb0f",
-      "bytes": 56589
-    },
-    "src/loommode/host/materials.py": {
-      "sha256": "579ad63259cdc0806269a2869887b3c09f0ef110e9956a879334a8342f0c1215",
-      "bytes": 5775
-    },
-    "src/loommode/host/model_routing.py": {
-      "sha256": "5418d84b6217ac40bb9460c3e340a161b94307bc2ea2570c78f4c847a55eee98",
-      "bytes": 21568
-    },
-    "src/loommode/host/native_admission.py": {
-      "sha256": "7aa8477d8e19bdcf71f710c65485f8e6ca7fdee2d177dc3f831f0a8d19dd9126",
-      "bytes": 18769
-    },
-    "src/loommode/host/ownership.py": {
-      "sha256": "d3be1ea50b3d4ac42a2ffa989ff0483cd4d4d951f83228e710982ca33ee80c36",
-      "bytes": 8113
-    },
-    "src/loommode/host/private_instance.py": {
-      "sha256": "4e7b85a610c2bc92bfcb2ce8b68f6074682a480088ac82a9d2b4f5c399882b2d",
-      "bytes": 4314
-    },
-    "src/loommode/host/requests.py": {
-      "sha256": "11c0ce16e5f2e111bb5d1a815c3ee08433670d12424e4897245582f3d1161d38",
-      "bytes": 9338
-    },
-    "src/loommode/host/state_view.py": {
-      "sha256": "446a89ba880dedc1965450b621b7e76be954cb79526617dd18ea6102e689f476",
-      "bytes": 32014
-    },
-    "src/loommode/host/successor.py": {
-      "sha256": "90d4bfdcfb873b72678378b3567c142643875fc8bf0d993ac44196968b48311d",
-      "bytes": 55545
-    },
-    "src/loommode/host/successor_factory.py": {
-      "sha256": "001eecfe96637e80631c8817c307d2b6a8d71dd6f1230df5a3d760f6558e141c",
-      "bytes": 24746
-    },
-    "src/loommode/host/supervisor.py": {
-      "sha256": "53b3341c62ff3c69b534ecea76d6bd6008cf29a9b638540ca39d990f05cdf9db",
-      "bytes": 58346
-    },
-    "src/loommode/host/terminal.py": {
-      "sha256": "5979162881daf06c50daacbaaf4a22ad9542858dfc79ea99f675e36a5965e247",
-      "bytes": 17941
-    },
-    "src/loommode/host/windows.py": {
-      "sha256": "dc10481dc1a4f9d4e7dd27af13e68d92ef3b7beea99c14f36df0ccff8e3a0702",
-      "bytes": 3742
-    },
-    "src/loommode/host/__init__.py": {
-      "sha256": "a7f1a432768adba9ac4ae5f45ed97d4a8690bcb732aee5138904c533924033a2",
-      "bytes": 919
-    },
-    "src/loommode/roles/api_review.py": {
-      "sha256": "b1d20c6937eeed9d631f9778594c6e0724e92597e1632f23adc6641db7706f28",
-      "bytes": 43199
-    },
-    "src/loommode/roles/contracts.py": {
-      "sha256": "857d3a106e65f30eef59fd80abab7a6c929156b5088a9ce9533003461cbfa5f3",
-      "bytes": 14073
-    },
-    "src/loommode/roles/explanation.py": {
-      "sha256": "4e6f0db6477559a39d0bf6108f5d34156bf12e4a94e64553488124ca9b7d800d",
-      "bytes": 2567
-    },
-    "src/loommode/roles/model_routing.py": {
-      "sha256": "113accb4081bb663ec0a204bbfee786adb6d44000f0585acdcdbcfc0223683f9",
-      "bytes": 15180
-    },
-    "src/loommode/roles/prompts.py": {
-      "sha256": "e51b766d3f52dd4cbb0271f0b72b1349e9f9a7ac6410b74428f107d079d58990",
-      "bytes": 26162
-    },
-    "src/loommode/roles/runtime.py": {
-      "sha256": "3b3a4dcf590ddbdf4d99b8f4d902e6a1347807fa2f72d08f6e94549b8b87ebb2",
-      "bytes": 21628
-    },
-    "src/loommode/roles/__init__.py": {
-      "sha256": "cc1740ecc32f4825d9d59b8742f2e24145156fd146fbf830ada84a4bca5a4bd5",
-      "bytes": 53
-    },
-    "src/loommode/tools/filesystem.py": {
-      "sha256": "0e2cce728f16311d1ef8a32057db5e75b83bb718a5b7a9b3a7b94975b3a27a4e",
-      "bytes": 7188
-    },
-    "src/loommode/tools/git.py": {
-      "sha256": "e1d7abb4b3a4b4302431d2b1129ae05e25eab7bba8fd7e2347dbef7dc5efbd16",
-      "bytes": 22270
-    },
-    "src/loommode/tools/owned_job.py": {
-      "sha256": "4316df7a3892c55aa2047f08e86d9d62e7b56fce8c321255f83cf338958ed094",
-      "bytes": 8018
-    },
-    "src/loommode/tools/process_stop.py": {
-      "sha256": "15539fb3155923ec8287fa52800df9674a9182e0c2b480a5a63b71e22d2cfd7e",
-      "bytes": 2456
-    },
-    "src/loommode/tools/runtime.py": {
-      "sha256": "54eab92c5eb5af9c2009610a9783a41afce36bb32b5f00d997d5e683f76ddc5d",
-      "bytes": 27478
-    },
-    "src/loommode/tools/sandbox_test.py": {
-      "sha256": "23ef1219593bce084172cf2ddf6e71916843b065c260846539070db17617cf3b",
-      "bytes": 11651
-    },
-    "src/loommode/tools/task_proof.py": {
-      "sha256": "8a4db764b49ec0f93aacd34e39400263420aa1cd4882a99c0adcac1c9f7b4b61",
-      "bytes": 16205
-    },
-    "src/loommode/tools/test_runner.py": {
-      "sha256": "70679864966bf7921d8b41722cbde1cb9d6905ff84b3328c556966e8579c9f12",
-      "bytes": 16210
-    },
-    "src/loommode/tools/__init__.py": {
-      "sha256": "9ccf48b4e72d4c9a742f9ea6508e9a5cce1296d66e8b16d94ef80115a98817fa",
-      "bytes": 58
-    },
-    "src/loommode/workflow/allowance_history.py": {
-      "sha256": "60c5e4303f9554a7a99281ee01034d6bac51580b2e92a0a8139faa9591e76024",
-      "bytes": 25668
-    },
-    "src/loommode/workflow/artifacts.py": {
-      "sha256": "b95f612b5867a3569f38d5fb71ad306cdc523bd24efd1b084454a0739835fd77",
-      "bytes": 16294
-    },
-    "src/loommode/workflow/checkpoints.py": {
-      "sha256": "96d9bf30f3f6bbf34ee8561482ff5e04962427041a6a796a89bc8611d122f656",
-      "bytes": 12831
-    },
-    "src/loommode/workflow/engine.py": {
-      "sha256": "15cb37c0df23fbc7549040825268de8121d13cd016240ea31e53cfad493d8a83",
-      "bytes": 197769
-    },
-    "src/loommode/workflow/errors.py": {
-      "sha256": "de8221ab8bb7017adb2cc050e1db4031b2b0e6816f0e140df3da2b3313deefd5",
-      "bytes": 392
-    },
-    "src/loommode/workflow/executor.py": {
-      "sha256": "128d4d34e8fbfe90bd6ed06c9a754f5587739321689148cba58a366839feea54",
-      "bytes": 46933
-    },
-    "src/loommode/workflow/failure_evidence.py": {
-      "sha256": "e25e5fac7a576e6a03ffa7d7ecf5b892b1f92d76ee5eb0e6a84b57032e3f2298",
-      "bytes": 8953
-    },
-    "src/loommode/workflow/governance.py": {
-      "sha256": "ae453bbfae4cfbe322df5de6c9143f908c9397ee2ee1bb59ebfa0e50b8b675e3",
-      "bytes": 13550
-    },
-    "src/loommode/workflow/implementation.py": {
-      "sha256": "c16de6b8b38133287d3359cc9b269ee8f31b0f6b2ff54ef9a1a3009d93a95773",
-      "bytes": 11037
-    },
-    "src/loommode/workflow/managed_cli.py": {
-      "sha256": "47ddaa2231512507b23a0f16756705ecba5faa02d1ae3fd4d37f7b1112cf5ba8",
-      "bytes": 45997
-    },
-    "src/loommode/workflow/owner_requests.py": {
-      "sha256": "0ed9f2303e8bf85b1f381bd8fecf67cf6450ed93e7ace33eed63e372e219b8ec",
-      "bytes": 1947
-    },
-    "src/loommode/workflow/state.py": {
-      "sha256": "c0c21387248d078872ffdaa4b65354f26241b5ee3161ecbe9d3c3416b47bd24c",
-      "bytes": 14687
-    },
-    "src/loommode/workflow/transitions.py": {
-      "sha256": "dc9c3e8af05a811f6d9acf36f01a3632ecb05744cc562fcc1f89e8cb755cf55d",
-      "bytes": 10181
-    },
-    "src/loommode/workflow/__init__.py": {
-      "sha256": "3b3e20d28422d92f6fccea0beb9e9aac3e8c16422a2e961554db4abab6ff17b8",
-      "bytes": 77
-    },
-    "config/roles/Constraint.md": {
-      "sha256": "6ef3d02b003e19669f58e96acf3be4082e5fbea428663ded5c3db6849ff3c17b",
-      "bytes": 2668
-    },
-    "config/roles/Decision.md": {
-      "sha256": "48bde9ff81f792ad09339e7aa5b2e6d72d9aa95b17dd5fa6272fc71cd57a98b6",
-      "bytes": 4317
-    },
-    "config/roles/Discussant.md": {
-      "sha256": "03dcf0918ac02aaa057a982514e2c43be5fb14651531025bf2c5ba9556c8a15c",
-      "bytes": 2479
-    },
-    "config/roles/Promoter.md": {
-      "sha256": "e20332b5871611e18fa8f3d0d2e07a190ce50916c1227592b4ce2d93a048926e",
-      "bytes": 2833
-    }
+  "format": "LOOMMODE_PUBLIC_SOURCE_V1",
+  "version": "2.1.0",
+  "release_channel": "preview",
+  "source_candidate_sha256": "cdad7ae724041ec0e09eb64e66612e14bac8f07ef14edd15c3fd618a696a7537",
+  "public_parent_commit": "0bd511d86def65e95b8827eba1073d7c6fd26560",
+  "source_files": {
+    ".github/CONTRIBUTING.md": "98c671075e0444bf2edac0088dc2737b949a596d96defc256b2944aa2b30fd42",
+    "BUILD.md": "1efbefe838c296450fdfb1a8b2c0f89afdcacac18641a2ced8d8d948439e1669",
+    "CONTRIBUTING.md": "64cb857e3371ac50ad5fbac9d5c676483e1f489d5a2d2b55a4da3940936ec468",
+    "INSTALL_WITH_CODEX.txt": "307ae91f3fbb7467e95ad721cc47ff9562ba3640cf21971e359eab0c801489e7",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "README.md": "15e306da35835812549bea97156d1e4ba48ddf88121af05bb222d3dcefe6b402",
+    "TRADEMARK.md": "b7cd431f4657dda64c5dc3858815972b1700a267f1610cc6e6ba47683df2a3f5",
+    "config/agent_test_package.json": "baa71d912b533103eb380a9d5d6f78dcc9da14a650513671d4930e664fd9fb75",
+    "config/agent_test_request.example.json": "b938d0c90d8eaf2ae10a55f22fd46e7be3ef67276dcc4fbac784954eb5f174a9",
+    "config/agent_test_resource.example.json": "b544424d73bd7a3d136c2b839d3baf0f55c5e8b34c8c7a72c598177ff23fc9c4",
+    "config/canonical_binding.example.json": "40fac40b127243be0b4facc12b5f7152042d9b4d0026ffc1317f942e9dc8785e",
+    "config/codex_bootstrap.example.json": "9468785bc051902ade1a12fee2339acbdae2e97f67e7ff32a899f2c3bd07891b",
+    "config/objective_owner.example.json": "9f238421e6bedc509ae40005b6663cf7538f760cba59f7acdeca62f46cb3b9c2",
+    "config/objective_resources.example.json": "204c4db3fe17263c5b8e26640e33297e366efbd7e13024ca85e46856652168bf",
+    "config/objective_setup.example.json": "cd188de38925d946dda4a30e9b62c2a3a21740a7b1b22340eff7757391ed0f3c",
+    "config/policy/Objective_2.1.0.md": "a8eaa6d82cb78789f0e2433f314ab4742b8c628ddb90dbd9e17b392cdfa7ab17",
+    "config/roles/Constraint.md": "6ef3d02b003e19669f58e96acf3be4082e5fbea428663ded5c3db6849ff3c17b",
+    "config/roles/Decision.md": "933ec006e9b3dcdf13a1f223fe428b1f63767706e38110eac27f8cfe079746e8",
+    "config/roles/Discussant.md": "03dcf0918ac02aaa057a982514e2c43be5fb14651531025bf2c5ba9556c8a15c",
+    "config/roles/Promoter.md": "e20332b5871611e18fa8f3d0d2e07a190ce50916c1227592b4ce2d93a048926e",
+    "docs/ARCHITECTURE.md": "725eb4e98d8dcaedf1520f9869b1cb6cc829d09fe5384ca654a4f95913f5a1fa",
+    "docs/Agent_Test_Dependencies.md": "cd4f5b55c8c10ff2e5a8361c35fc9b1c012df5826ec7db20ebd0e6165b83654c",
+    "docs/Agent_Test_Install.md": "50d85db81530fade2300e8d6ebc8d445a4701f1fee039cf24b7df7dbf3ee30e3",
+    "docs/Agent_Test_README.md": "b6ab9d60164178c13b48ae97a6448bf8b3c263ed450d7560fcd3f0b6c64c51eb",
+    "docs/Agent_Test_Release_Notes.md": "51b8dad63addca7058941730326dd09a4e194027a9d16a592ce6c687db8fcaa7",
+    "docs/Agent_Test_Rights.md": "da2aded4cf2eccaef3a65eda297116879963f7a8712b5c8ce36988c0440daa12",
+    "docs/Decision_Entry.md": "b2b53bb4c998250dc2abbab5e93c397c8809e2cb1153d9341e8b5f3c30bd7b65",
+    "docs/Local_Web_Console.md": "57fa4dece146fb6ab60287e80918d3492ec42886142fdf4b593d310601795442",
+    "docs/LoomMode_2.0_说明书.pdf": "0b7085f4e7f3bc462371a6899e0be0d48ec2ed7cc8342e2c039dd54d2330852f",
+    "docs/MANAGED_TASK.md": "2fb4285c1e874658ff2e5a6a034ca1f345e93e2cb9ceadd7bbd796dd34018218",
+    "docs/PROJECT.md": "a67ed9acca1c9f039e1d775bf50532d3a13ba3c71c22e157748208d0c753bd93",
+    "docs/QUICK_START.md": "9c28544319eea1c11615069f0448ce0b709bb5e59297881ad29ebdffee96cb59",
+    "docs/Retest_ISSUES_TEMPLATE.md": "c9aad3716752d4cab3ac028606bfa9ce2afb9391e038175307ffd8afa6e39705",
+    "docs/Retest_KNOWN_ISSUES.md": "c99dfe484567a6f3e5a22054116f93365e51ef46147a053168c10218c125797a",
+    "docs/Retest_START_HERE_zh.md": "b466bb48702d8f82b4abb3e64e0f81c1c32c444f5145cf4dfabf5cc7ffb06f6a",
+    "docs/Retest_TEST_REPORT_TEMPLATE.md": "65e6e36f16c3db7972e1389ca0bf7b0297d2771dade8aa4f2f83e5d1b7029eda",
+    "docs/SUPPORT.md": "5349ed0c5756bd9634473fde75c4e576e693436584616e87841a9495995fe696",
+    "pyproject.toml": "14c12ce318a3427f14b52b29049d6be8962b0027652d5b0b14670a0d12af5b48",
+    "src/loommode/__init__.py": "541a89e9ad194e36cbf32e754224c2b0f090dffd0880fd27901106125d9fc3e6",
+    "src/loommode/codex/__init__.py": "28ef12026b9ada473987e86d6228ec3f2e4830c004f71a01cf0e9455f7ce3752",
+    "src/loommode/codex/adapter.py": "095b266ec2fe3e840f78603022924625ecf0bd8f591c7433d17bfaee73cf0d74",
+    "src/loommode/codex/app_server.py": "8b7df6efbf874f90d985e6ec1256bdeb575e5b2616b7c3a67c45232895c496b1",
+    "src/loommode/codex/context.py": "11368f4a96cd22c11d0bdc7320244890deea5a7059ff884fe5fbf952a8785bdd",
+    "src/loommode/codex/errors.py": "ae2023ee4f30d3eea085e83acce0362e90125dde20f8365da7084c828d81625c",
+    "src/loommode/codex/protocol.py": "01773b51ce09d45d1cd6c82a22ab7fdbf7f70ed461d1eef95fd9cc923413df32",
+    "src/loommode/codex/schema.py": "b7c5c7c07cb61c2c1c747cfff6e258d44e2a27ddf520795b974b21f688498f4c",
+    "src/loommode/distribution.py": "06d46c20f11805797569fc59df0fa1584c4bd418856251e7095981c7926dbc82",
+    "src/loommode/host/__init__.py": "a7f1a432768adba9ac4ae5f45ed97d4a8690bcb732aee5138904c533924033a2",
+    "src/loommode/host/activity.py": "cd911a63c6683a51ae3c8927c7d9738fe6e29127280cd2c541a496d3d85539c1",
+    "src/loommode/host/bootstrap.py": "4daf868093469824fc68f8d792adade5091d28ce83f3d925ae43a4feb847f92a",
+    "src/loommode/host/caller_relay.py": "4a2935f4d9cb00be192afa97809013141b4a03171dd517e85a39e58ecd92f335",
+    "src/loommode/host/canonical.py": "1b6c17d5b8dcc3c1603280354fea5fc37b32c43dd20d63697f529ce5068d4c49",
+    "src/loommode/host/cli.py": "36637cc5be945853483877f97eeb848671ab47516f0d3e4d3e2e5dd1c34a1a46",
+    "src/loommode/host/decision.py": "39c9909a7478fc2cb4811382cab06f9742fb9c99527164deea01bfb2212cfb6b",
+    "src/loommode/host/dispatch_accounting.py": "6b2877df319a308f79a504a6c923991f6d4da087b72ddacfe9feae5152c94a7b",
+    "src/loommode/host/driver.py": "f18d574c667127f51e9567bad63f4521db81b8ab92698fb47cfa20e8c47900bb",
+    "src/loommode/host/finite_caller.py": "a941ad46f61c81d0a61b06495035e98b7bf24e34c466ff0dd4491f31bb883efc",
+    "src/loommode/host/forward.py": "bd34e5c08a576a377b960bfcb6e202bc219fb9e4682b864d4cd4b9144869b273",
+    "src/loommode/host/implementation.py": "e2ecad3980e4436efc3ce510ae0d70c1bd1c0c690c2158c51ea91bea953dc77e",
+    "src/loommode/host/interactive.py": "01227aa81e0bff0a28f6cba65f252d4fb6c8545fadbc5fbda8e199abd8e3e027",
+    "src/loommode/host/managed_native.py": "ec86521f58d4ab1852713786eaf3d8b3f89b408ef459fdca2a9278c0db1381f6",
+    "src/loommode/host/materials.py": "579ad63259cdc0806269a2869887b3c09f0ef110e9956a879334a8342f0c1215",
+    "src/loommode/host/model_routing.py": "fcb90a5b51ae3ebbc611ea272cd203ca55c01960cdcce10d024f9e34dcf2950a",
+    "src/loommode/host/native_admission.py": "1eb2dcba6bbc20c3325274e4fbe4dc3e2d5975eaea6fe92fa355c72836fc6236",
+    "src/loommode/host/ownership.py": "d3be1ea50b3d4ac42a2ffa989ff0483cd4d4d951f83228e710982ca33ee80c36",
+    "src/loommode/host/private_instance.py": "4e7b85a610c2bc92bfcb2ce8b68f6074682a480088ac82a9d2b4f5c399882b2d",
+    "src/loommode/host/requests.py": "efd20475530a6b62401ddeba6a3965657bbca373d4eb3aef45a60d86cde686d5",
+    "src/loommode/host/state_view.py": "387e9e17c956cb95eb637a46e6d4c6a7fcad2a80792bfe379115e17c104d542f",
+    "src/loommode/host/successor.py": "90d4bfdcfb873b72678378b3567c142643875fc8bf0d993ac44196968b48311d",
+    "src/loommode/host/successor_factory.py": "001eecfe96637e80631c8817c307d2b6a8d71dd6f1230df5a3d760f6558e141c",
+    "src/loommode/host/supervisor.py": "796b5bd12cefce052266517c0af9b700f81d8398760012d3bb4562efc9cf98dc",
+    "src/loommode/host/terminal.py": "9eb1a5926525caed5755837ab4cec42191c7323466a74ec92b87571d4d471d57",
+    "src/loommode/host/web_assets/app.js": "90fcfdb4f04988c52d01fa144168e3c12f6bb897a898794a37394c6ea0a05195",
+    "src/loommode/host/web_assets/index.html": "1861ac56d6d60eb5c56349eeb61d1d7c8c6a55cfaab667296f6d6d5eab7e130d",
+    "src/loommode/host/web_assets/style.css": "4d8fe2e54ea679c3a22e398413ffb284ffe4d4c72edc281b3d7756811dc79e4a",
+    "src/loommode/host/web_console.py": "ffbf62dae811f85730d4b80f44e9b7775d25ae7f383954e3a9858bd3b631b9a4",
+    "src/loommode/host/web_profiles.py": "d4a561fded47b2ad39e4597543af0fab879eb22d5aacdae68c4ebdd9a2e84d68",
+    "src/loommode/host/windows.py": "e1918db7289387ed914ed5a05e7ce7545c14e48ae8af54b5ca4071a916536ddc",
+    "src/loommode/plugins/__init__.py": "7254062aa67b5e150cbb4e98ea3029ce083c2ec44951267037541aa2f8948a64",
+    "src/loommode/plugins/mobile_notification/__init__.py": "95c981f32cab22ed1f156b0442cac5d77b1fea09a07941d6b6da9c0d0f4b597a",
+    "src/loommode/plugins/mobile_notification/boundaries.py": "6794256fb465f892f5bd9a8e3ae7807bfe9f3291df6e7da1d78211cd209775c8",
+    "src/loommode/plugins/mobile_notification/configure.py": "eb998560a20eddb558aad4fcca304646713940f3db999ce38f7514de7ac26f50",
+    "src/loommode/plugins/mobile_notification/sender.py": "7c94b37fc01bfc8e988c317250d68df26976628a7611f9a5b52fe552df0b7143",
+    "src/loommode/plugins/mobile_notification/settings.py": "88efdc17f0a28a02b991179a8ef929a1bc15211dbe2610e7a5d9bf22696c02d6",
+    "src/loommode/plugins/mobile_notification/transport.py": "282947439e8dff767083accc5397862fdb5a155d1dae76bc19d65dd229004dab",
+    "src/loommode/roles/__init__.py": "cc1740ecc32f4825d9d59b8742f2e24145156fd146fbf830ada84a4bca5a4bd5",
+    "src/loommode/roles/api_review.py": "6810be7d996ad4810d580fcd37453ee21a74cffbb1b84c6bf6155a01da548f6a",
+    "src/loommode/roles/contracts.py": "11f4b6cfcd7d6521e7b4a5b5a5a4878f4227343287e5ff6e9840405ae85abbee",
+    "src/loommode/roles/deepseek_runtime.py": "7ad08e0730c0a560d4dca4de359638d6717dc4b719adebed80da7fea079f94cf",
+    "src/loommode/roles/explanation.py": "4e6f0db6477559a39d0bf6108f5d34156bf12e4a94e64553488124ca9b7d800d",
+    "src/loommode/roles/model_routing.py": "96f227233f9386b492d7203c8d8f3f8dfba532e67a7f4b35742a2c4f766b69c1",
+    "src/loommode/roles/prompts.py": "cc3d76dc380913d0e66ec604312fc0a3f651f2eb4adf25747533f0732d5f9207",
+    "src/loommode/roles/runtime.py": "3a69950ed4b06500d1ab0dcc8e0884fd643c78c3637617f4a45bc1a197d275eb",
+    "src/loommode/tools/__init__.py": "9ccf48b4e72d4c9a742f9ea6508e9a5cce1296d66e8b16d94ef80115a98817fa",
+    "src/loommode/tools/development.py": "7a71455d684556bb75ba930e8f730803b9f232bf742aa8ee947285888a921f2f",
+    "src/loommode/tools/filesystem.py": "68cbef3f31b2552cbb5af75d6e6c5b40bcd3ea1965c76c6e9e4f6d0471904ac3",
+    "src/loommode/tools/git.py": "74dc922bdf7fcbb5c129724bae399c493cfb5037104f15afb2dc9b584086a603",
+    "src/loommode/tools/owned_job.py": "4316df7a3892c55aa2047f08e86d9d62e7b56fce8c321255f83cf338958ed094",
+    "src/loommode/tools/process_stop.py": "15539fb3155923ec8287fa52800df9674a9182e0c2b480a5a63b71e22d2cfd7e",
+    "src/loommode/tools/project_test.py": "99a342cad09ad88aded59e609f186c6f1ec56e6a17a81b72e1d5fb32c867b8b6",
+    "src/loommode/tools/runtime.py": "2ea77136ebf460d2629d97517b3d07836696837ff908aabfee54e96c78f50016",
+    "src/loommode/tools/sandbox_test.py": "6804a044eaffe2d83c55d283fda8c76fabb2735aacc2d3a8d3d4fab4f999564b",
+    "src/loommode/tools/task_proof.py": "6014f29cb3f7a805e02e346caa253f8af066b6b2b14a868601d170f01b39f50c",
+    "src/loommode/tools/test_runner.py": "4a2b32a243920dd4f35f9f7ed9c270bde790fa1e118f76c1008102569eab8701",
+    "src/loommode/version.py": "517d6e4aede8ae0b3916d86df56a08f04207a2353f820224fde746019bca1ed4",
+    "src/loommode/workflow/__init__.py": "3b3e20d28422d92f6fccea0beb9e9aac3e8c16422a2e961554db4abab6ff17b8",
+    "src/loommode/workflow/allowance_history.py": "60c5e4303f9554a7a99281ee01034d6bac51580b2e92a0a8139faa9591e76024",
+    "src/loommode/workflow/artifacts.py": "b95f612b5867a3569f38d5fb71ad306cdc523bd24efd1b084454a0739835fd77",
+    "src/loommode/workflow/checkpoints.py": "96d9bf30f3f6bbf34ee8561482ff5e04962427041a6a796a89bc8611d122f656",
+    "src/loommode/workflow/engine.py": "8a7b767eb33dd3ec16d970c6a0f5b0b7183aa54c854f49162728d4264786ea80",
+    "src/loommode/workflow/errors.py": "b93fa72e5083abd981617e0920b439d84d17ea4f87d2abbc62106845e57f0f75",
+    "src/loommode/workflow/executor.py": "4ae3b3e62a84be4ba132055b18091aa42215693b7e14b8bb4aa726ea932a3758",
+    "src/loommode/workflow/failure_evidence.py": "cd6bd6a63f3bc3a07cdfe355fb5696b7ff9bb75602063b01f3f89ed733d1f088",
+    "src/loommode/workflow/governance.py": "784338c98ca20f805a062047a3c05efc0f081e70e205899a08e699a408f4d599",
+    "src/loommode/workflow/implementation.py": "10b05e8023131bd8fbadcc9c0b0bc9d51253bedc2f2ee922bc2a0c45366fb45b",
+    "src/loommode/workflow/managed_cli.py": "47ddaa2231512507b23a0f16756705ecba5faa02d1ae3fd4d37f7b1112cf5ba8",
+    "src/loommode/workflow/owner_requests.py": "0ed9f2303e8bf85b1f381bd8fecf67cf6450ed93e7ace33eed63e372e219b8ec",
+    "src/loommode/workflow/state.py": "44afb9f4bb6d7d68381aab5f71b858311c3e5aa96b4047284e55a463b788a68b",
+    "src/loommode/workflow/transitions.py": "4359632db48931ec469ddbd5ef7c2d92822431bde435d620aa26da7485d2c7a1",
+    "src/loommode_binding.py": "8dd33239291f89cfc8ffcb165276a2284babc79053f17650e06378b0ab4ec6f5",
+    "tests/__init__.py": "d3f9689b67ae2badf102d00cf45bc8daea3eda73b24bf02a002d881e901d8c8e",
+    "tests/fake_workflow_adapter.py": "01620bddfd4fced050aacd18d3a8591016644478ec735fe0f4dd6679462dd17f",
+    "tests/fixtures/fake_app_server.py": "3f4d72c4a73b8fe0b7fb7ff8ede1cf4c0b406e453ea10e778d86e365c84eee37",
+    "tests/support.py": "074b3eb0b4f1be24b742e0fbce97afd32e6f45b78ef78560adf9219d55b4f030",
+    "tests/test_agent_test_diagnostics.py": "e08442d3e5a843ba54399ce1881de8b1758063dfc4e342dd913a19ed75b474c9",
+    "tests/test_agent_test_package.py": "4f0cce7ed544f5bf10c7f12d77898658122a9cdd748d3820a10ac0e1629a8b80",
+    "tests/test_bootstrap_namespace.py": "f85cb12be6f439ffc4d1f2c7c63a3dc42c87dc2e0f631cebecb3652083940e38",
+    "tests/test_caller_relay.py": "e9d600d52d2e624c217ea63ab71d53e488df9493f5a42fde4ba7773a66de7028",
+    "tests/test_caller_verification.py": "441e3e24517b32dfd00be1763aa6b5af84969ebda734d563428b3f6bf0f1d69c",
+    "tests/test_canonical_relay_factory.py": "4e7fbecddc4c3ef06b103e874d48951b21b448ac9c3132f50f828b936dde5040",
+    "tests/test_first_native_correction.py": "8d174c802412c703099744bfcba40e3105c6b86251641ddf245221dbe714b483",
+    "tests/test_handoff_correction.py": "905374b7e411bf85dfb72851d1ed5c026600eed58ab8e4fd6639c8768ad85475",
+    "tests/test_host_execution_handoff.py": "92dbe18fe6d58bd2778f8e0b12d0e7a78c415cc1d4b2c2d930f0361ccfc4ad55",
+    "tests/test_mobile_notification.py": "75c24e175ac191c04132412e60d4c713021a966c742c23924880c72b4c2417f9",
+    "tests/test_native_executor_admission.py": "da5a65c423f4a6d46a9e695d59df482396c7a526502a0a7a2c5f42570de85d20",
+    "tests/test_native_permissions.py": "2abb50564f423d78bb08b9b2cce5c58bdb2aa2e0bac45e74acddd15a14630269",
+    "tests/test_native_test_receipts.py": "bea4a91de566d9ab4c0de5773f076c071fa11b12ae7446eb467525718c3fa3fe",
+    "tests/test_no_dev_change.py": "3f444e9838c3a7deb418bbb3e2909d9e722e03a672386d1534a2dc047a68adc2",
+    "tests/test_post_acceptance_stop.py": "c0210ff6d9ff79cc306dd7ffbd906bef4a105ec97fe498309daa6f2c409da61a",
+    "tests/test_project_tools.py": "a233f137cf15d9f9931a685c112bad8882515a70c3acaf89bf403cb13c8e5f12",
+    "tests/test_public_bootstrap.py": "6da0e40df3d23fad96da09246d7d134fbc6c2473af972d5ca07b5c6bb2325c37",
+    "tests/test_web_console.py": "c564c297c3086b7d219cca8b4f6e78064a12cd7fa9f1f25d34256d8c83e22e82",
+    "tests/test_workflow_runtime.py": "6277243ac9e64da70e5e34eeb3b3f014d3a02eeaf2f8a312d1fba4b87aa6abaa",
+    "tests/workflow_support.py": "9dab56207cdce1290e6dcabe52d5d4389f9110ca90c96bb69267eb27529950b5",
+    "tools/agent_test_caller.py": "9bc11c89fbca3066cbc773e99822f28854076069943d71d9ab1b70c6b27ce931",
+    "tools/agent_test_handoff.py": "ec8db44a5773c1cd9f42d2323ae24d0cc0b5ed9704a09810d3a05197575f772a",
+    "tools/agent_test_integrity.py": "90e68077ab35ced63b21293e1db12e24fb8c04bc28c7d79d2c9e9ea502fbbeea",
+    "tools/agent_test_package.py": "f13533f84a0f61a56c8b781d2953b1e001369b844cbb8a179abfed5ae464c542",
+    "tools/agent_test_setup.py": "a5f46a600477f3ad486f25597b64362d0e84f0a91f0ec9059c31d1262e84f664",
+    "tools/agent_test_verify.py": "03a5b7d9350cafbeecd6144ac741b4f2e93b7e5ee55055cf1d14ddf785fa23da",
+    "tools/loommode.py": "b94a98bd5b44f6c5659c409322eb3904793214948d0f8a7332a1a5ff8296a223",
+    "tools/loommode_binding.py": "c8813847f844f77607466dbf7ee2fe57b9c62d1af0c76d970aa639f6ede1850e",
+    "tools/loommode_bootstrap_preflight.py": "1bb2e18f41fe1adb94f428a0d8257efa90f08481d454488116e7f77afcd2b7af",
+    "tools/loommode_codex_factory.py": "67905eabff0f8ddb0e1b696cbb1186ab141ceddd932033ad7cb5875d83502dd5",
+    "tools/loommode_decision_entry.py": "ded1dd3c5bf0670ed905398eab9710ce9c99ebd5ae4cd0f3288a127141b20c46",
+    "tools/loommode_decision_host.py": "d3f50916979007880169e532af8adbe6c4a6e481db99f3291c9f7e62874f875f",
+    "tools/loommode_ui.py": "f5614c0d6d45c3d12ae62a16951f6368733ee0b9810c4b5e00f7b6268e9aaa45",
+    "tools/loommode_work_package.py": "91cfad6a868ce6d841bf5a968af82e1a856437a057397125d11817ea74637b2d"
   }
 }

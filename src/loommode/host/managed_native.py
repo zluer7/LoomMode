@@ -72,7 +72,7 @@ def task_template_sha256(request):
     Its actual bytes remain bound later by request fingerprint and the saved
     Intent/Final Task binding ledger; only Host policy grants write access.
     """
-    value = {'config': asdict(request.config), 'policy': asdict(request.policy),
+    value = {'config': asdict(request.config), 'policy': request.policy.identity_fields(),
              'binding': {key: request.binding[key] for key in ('project', 'stage_id', 'task_id')}}
     value['binding']['scope'] = list(request.policy.writable_paths)
     value['policy']['workspace'] = str(request.policy.workspace.resolve(strict=True))

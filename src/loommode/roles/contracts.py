@@ -51,9 +51,9 @@ TRIAGE_SCHEMA = obj({'issue_id': text(), 'revision': {'type': 'integer', 'minimu
     'disposition': enum(['MUST_FIX_BEFORE_STAGE_CLOSE', 'RESIDUAL_ACCEPTED', 'PROMOTE_TO_MAJOR_PHASE', 'OWNER_OR_FUTURE_CYCLE_DECISION']),
     'reason': text()})
 KNOWLEDGE_SCHEMA = obj({'stage_id': text(), 'goal': text(), 'plan_ref': text(), 'approved_plan_summary': text(),
-    'chain': array(obj({'task_id': text(), 'series_id': text(), 'reason': text(), 'outcome': text(),
+    'chain': array(obj({'task_id': text(), 'series_id': nullable(text()), 'reason': text(), 'outcome': text(),
                        'repairs_followups': text(), 'checkpoint_ref': nullable(text()),
-                       'disposition': enum(['ACCEPTED', 'NOT_ACCEPTED']), 'evidence_refs': array(text())})),
+                       'disposition': nullable(enum(['ACCEPTED', 'NOT_ACCEPTED'])), 'evidence_refs': array(text())})),
     'outcomes': text(), 'residuals': array(text()), 'acceptance_ref': text(), 'acceptance_distinctions': text(),
     'evidence_refs': array(text())})
 COMPLETION_SCHEMA = obj({'scope': enum(['TASK', 'SERIES', 'STAGE', 'MAJOR_PHASE', 'EXPLICIT_BOUNDED_SCOPE']),
@@ -85,8 +85,15 @@ REQUIRED_ARTIFACT = {
 }
 
 
-def allowed_artifact_kinds(node: Node) -> list[str]:
-    return sorted({"ROLE_EXPERIENCE", "STAGE_ISSUE_LEDGER"} | ({REQUIRED_ARTIFACT[node]} if node in REQUIRED_ARTIFACT else set()))
+def allowed_artifact_kinds(node: Node, *, direct_final: bool = False, typed_experiences: bool = False) -> list[str]:
+    kinds = {"STAGE_ISSUE_LEDGER"}
+    if not typed_experiences:
+        kinds.add("ROLE_EXPERIENCE")
+    if node in REQUIRED_ARTIFACT:
+        kinds.add(REQUIRED_ARTIFACT[node])
+    if direct_final and node == Node.CONSTRAINT_DRAFT:
+        kinds.add("FINAL_TASK_CONSTRAINT")
+    return sorted(kinds)
 
 
 def review_repair_available(state: dict[str, Any]) -> bool:
@@ -110,10 +117,13 @@ def escalation_schema(node):
 
 
 def result_schema(node: Node, state: dict[str, Any] | None = None) -> dict[str, Any]:
-    artifacts = array(obj({"kind": enum(allowed_artifact_kinds(node)), "content": text()}))
+    collaboration = (state or {}).get('host_collaboration') or {}
+    direct = collaboration.get('direct_final') is True
+    kinds = allowed_artifact_kinds(node, direct_final=direct, typed_experiences=bool(collaboration.get('policy_ref')))
+    artifacts = array(obj({"kind": enum(kinds), "content": text()}))
     if node == Node.ROLE_MEMORY_CONSOLIDATION:
         artifacts["maxItems"] = 0
-    return obj({
+    fields = {
         "action": enum(list(allowed_actions(node))), "explanation": text(), "handoff": nullable(text()),
         "intent": (nullable(INTENT_SCHEMA) if node in {Node.TASK_SELECTION, Node.STAGE_SETTLEMENT,
                                                        Node.PROMOTER_IMPLEMENTATION_PLAN} else {"type": "null"}),
@@ -139,7 +149,28 @@ def result_schema(node: Node, state: dict[str, Any] | None = None) -> dict[str, 
         'stage_plan': nullable(STAGE_PLAN_SCHEMA) if node == Node.STAGE_PLANNING else {'type': 'null'},
         'escalation': nullable(escalation_schema(node)),
         'mediation': nullable(MEDIATION_SCHEMA) if node == Node.DECISION_MEDIATION else {'type': 'null'},
-    })
+    }
+    if collaboration.get('memory_collection_closed'):
+        fields['experiences']['maxItems'] = 0
+    if ((state or {}).get('active_grant') or {}).get('scope') == 'OBJECTIVE':
+        if node == Node.STAGE_PLANNING:
+            fields['stage_plan'] = nullable(obj({**STAGE_PLAN_SCHEMA['properties'],
+                'series': array(text()), 'initial_tasks': array(text())}))
+        if node == Node.OWNER_SUMMARY:
+            fields['objective_decision'] = nullable(obj({
+                'next_stage': nullable(obj({'stage_id': text(), 'goal': text()})), 'reason': text(),
+            }))
+        if node == Node.TASK_SELECTION:
+            fields['action'] = enum([action for action in allowed_actions(node) if action != 'SCOPE_COMPLETE'])
+            fields['completion'] = {'type': 'null'}
+            fields['plan_revision'] = nullable(obj({'basis_ref': text(), 'change': text(), 'reason': text()}))
+    if node == Node.TASK_SELECTION and collaboration.get('policy_ref'):
+        fields['action']['enum'].append('TASK_INTENT_WITH_DISCUSSION')
+    if node == Node.CONSTRAINT_DRAFT and direct:
+        fields['action']['enum'].append('FINAL_READY')
+    if node == Node.STAGE_ISSUE_TRIAGE and collaboration.get('stage_lifecycle'):
+        fields['action']['enum'].append('MACHINE_CLOSE_READY')
+    return obj(fields)
 
 
 def validate(value: Any, schema: dict[str, Any], path: str = "result") -> None:

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="loommode-request" content="%%REQUEST_TOKEN%%">
+  <title>LoomMode · 运行控制台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">LoomMode</a><span>本地运行控制台</span><span id="connection" class="connection">正在连接</span></header>
+  <div class="layout">
+    <aside class="sidebar" aria-label="项目与控制">
+      <h2>项目与委托</h2>
+      <label for="project">项目</label><select id="project"></select>
+      <label for="profile">已准备的运行配置</label><select id="profile"></select>
+      <p id="workspace" class="path"></p>
+      <div id="scope" class="scope"></div>
+      <details class="options"><summary>模型与高级设置</summary><dl id="settings"></dl></details>
+      <div class="actions">
+        <button id="start" class="primary" type="button">启动委托</button>
+        <button id="refresh" type="button">重新连接</button>
+        <button id="pause" type="button">请求暂停</button>
+        <button id="resume" type="button">唤醒自动运行</button>
+        <button id="close" class="danger" type="button">停止后台</button>
+      </div>
+      <p id="control-status" class="muted" role="status" aria-live="polite"></p>
+      <p class="footer-note">关闭网页后，后台继续运行。</p>
+    </aside>
+    <main>
+      <div class="heading"><div><p class="kicker" id="project-name">项目运行</p><h1>工作流概览</h1></div><div class="clock" id="observed"></div></div>
+      <div class="layout-top">
+        <section class="panel" aria-labelledby="current-heading"><h2 id="current-heading">当前任务</h2><dl class="facts" id="current"></dl></section>
+        <section class="panel notice" aria-labelledby="notice-heading"><h2 id="notice-heading">Decision 汇报</h2><p id="notice"></p><p id="attention" class="attention" hidden></p><form id="gate-form" hidden><label for="gate-choice">待处理决定</label><select id="gate-choice"></select><label for="gate-direction">决定说明</label><textarea id="gate-direction" rows="2" maxlength="1000" required></textarea><button type="submit">提交决定</button></form></section>
+      </div>
+      <section class="panel" aria-labelledby="team-heading"><div class="section-head"><h2 id="team-heading">AI 团队</h2><span class="muted" id="session-count"></span></div><div id="team" class="team"></div><details id="archives" hidden><summary>已退役的会话</summary><div id="archive-list"></div></details></section>
+      <div class="layout-bottom">
+        <section class="panel" aria-labelledby="progress-heading"><h2 id="progress-heading">工作进展</h2><ul id="progress" class="list"></ul><details id="timeline-details" hidden><summary>最近活动</summary><ul id="timeline" class="list"></ul></details></section>
+        <section class="panel" aria-labelledby="reports-heading"><h2 id="reports-heading">正式记录</h2><ul id="reports" class="list"></ul></section>
+      </div>
+      <section class="panel" aria-labelledby="mobile-heading">
+        <h2 id="mobile-heading">手机通知</h2>
+        <div class="mobile-options">
+          <fieldset id="mobile-fields" disabled>
+            <label><input type="checkbox" id="mobile-enabled"> 开启手机通知</label>
+            <label for="mobile-mode">接收通道</label>
+            <select id="mobile-mode">
+              <option value="ntfy">ntfy</option>
+              <option value="bark">Bark</option>
+              <option value="fallback">Bark 失败后尝试 ntfy</option>
+              <option value="dual">ntfy 和 Bark 各发送一次</option>
+            </select>
+            <div class="mobile-events" aria-label="通知事件">
+              <label><input type="checkbox" value="task_completed"> Task 完成</label>
+              <label><input type="checkbox" value="stage_completed"> Stage 收束</label>
+              <label><input type="checkbox" value="owner_decision"> Owner 决策</label>
+              <label><input type="checkbox" value="blocked"> 确认阻断</label>
+              <label><input type="checkbox" value="delegation_completed"> 委托完成</label>
+            </div>
+            <div class="actions">
+              <button id="mobile-save" type="button">保存通知设置</button>
+              <button id="mobile-test" type="button" disabled>发送测试通知</button>
+            </div>
+          </fieldset>
+          <div>
+            <p id="mobile-state" role="status">正在读取本机通知设置。</p>
+            <p id="mobile-result" class="muted"></p>
+            <p id="mobile-feedback" class="muted" role="status"></p>
+            <details>
+              <summary>接收端与隐私</summary>
+              <p>先按《本地网页控制台》使用说明在本机配置私密接收端，再开启所选通道。手机通知只向 Bark 或 ntfy 服务发送固定事件文字。</p>
+              <p>服务接受后请在手机上确认实收。回退和双通道可能收到两条。关闭网页，后台通知仍按已生效设置运行。</p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="dialog"><form method="dialog"><h2 id="dialog-title"></h2><div id="dialog-body"></div><div class="dialog-actions"><button value="cancel">关闭</button><button id="confirm" class="primary" value="confirm">确认</button></div></form></dialog>
+</body>
+</html>

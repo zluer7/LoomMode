@@ -2,6 +2,114 @@
   "format": "LOOMMODE_AGENT_TEST_CANDIDATE_V1",
   "files": [
     {
+      "source": "BUILD.md",
+      "target": "BUILD.md"
+    },
+    {
+      "source": "CONTRIBUTING.md",
+      "target": "CONTRIBUTING.md"
+    },
+    {
+      "source": "INSTALL_WITH_CODEX.txt",
+      "target": "INSTALL_WITH_CODEX.txt"
+    },
+    {
+      "source": "LICENSE",
+      "target": "LICENSE"
+    },
+    {
+      "source": "README.md",
+      "target": "README.md"
+    },
+    {
+      "source": "SOURCE_MANIFEST.json",
+      "target": "SOURCE_MANIFEST.json"
+    },
+    {
+      "source": "SOURCE_SHA256SUMS",
+      "target": "SOURCE_SHA256SUMS"
+    },
+    {
+      "source": "TRADEMARK.md",
+      "target": "TRADEMARK.md"
+    },
+    {
+      "source": "config/agent_test_package.json",
+      "target": "config/agent_test_package.json"
+    },
+    {
+      "source": "config/canonical_binding.example.json",
+      "target": "config/canonical_binding.example.json"
+    },
+    {
+      "source": "config/codex_bootstrap.example.json",
+      "target": "config/codex_bootstrap.example.json"
+    },
+    {
+      "source": "config/objective_owner.example.json",
+      "target": "config/objective_owner.example.json"
+    },
+    {
+      "source": "config/objective_resources.example.json",
+      "target": "config/objective_resources.example.json"
+    },
+    {
+      "source": "config/objective_setup.example.json",
+      "target": "config/objective_setup.example.json"
+    },
+    {
+      "source": "config/policy/Objective_2.1.0.md",
+      "target": "config/policy/Objective_2.1.0.md"
+    },
+    {
+      "source": "config/roles/Constraint.md",
+      "target": "config/roles/Constraint.md"
+    },
+    {
+      "source": "config/roles/Decision.md",
+      "target": "config/roles/Decision.md"
+    },
+    {
+      "source": "config/roles/Discussant.md",
+      "target": "config/roles/Discussant.md"
+    },
+    {
+      "source": "config/roles/Promoter.md",
+      "target": "config/roles/Promoter.md"
+    },
+    {
+      "source": "docs/ARCHITECTURE.md",
+      "target": "docs/ARCHITECTURE.md"
+    },
+    {
+      "source": "docs/Decision_Entry.md",
+      "target": "docs/Decision_Entry.md"
+    },
+    {
+      "source": "docs/Local_Web_Console.md",
+      "target": "docs/Local_Web_Console.md"
+    },
+    {
+      "source": "docs/MANAGED_TASK.md",
+      "target": "docs/MANAGED_TASK.md"
+    },
+    {
+      "source": "docs/PROJECT.md",
+      "target": "docs/PROJECT.md"
+    },
+    {
+      "source": "docs/QUICK_START.md",
+      "target": "docs/QUICK_START.md"
+    },
+    {
+      "source": "docs/SUPPORT.md",
+      "target": "docs/SUPPORT.md"
+    },
+    {
+      "source": "pyproject.toml",
+      "target": "pyproject.toml"
+    },
+    {
       "source": "src/loommode/__init__.py",
       "target": "src/loommode/__init__.py"
     },
@@ -66,8 +174,16 @@
       "target": "src/loommode/host/decision.py"
     },
     {
+      "source": "src/loommode/host/dispatch_accounting.py",
+      "target": "src/loommode/host/dispatch_accounting.py"
+    },
+    {
       "source": "src/loommode/host/driver.py",
       "target": "src/loommode/host/driver.py"
+    },
+    {
+      "source": "src/loommode/host/finite_caller.py",
+      "target": "src/loommode/host/finite_caller.py"
     },
     {
       "source": "src/loommode/host/forward.py",
@@ -130,8 +246,56 @@
       "target": "src/loommode/host/terminal.py"
     },
     {
+      "source": "src/loommode/host/web_assets/app.js",
+      "target": "src/loommode/host/web_assets/app.js"
+    },
+    {
+      "source": "src/loommode/host/web_assets/index.html",
+      "target": "src/loommode/host/web_assets/index.html"
+    },
+    {
+      "source": "src/loommode/host/web_assets/style.css",
+      "target": "src/loommode/host/web_assets/style.css"
+    },
+    {
+      "source": "src/loommode/host/web_console.py",
+      "target": "src/loommode/host/web_console.py"
+    },
+    {
+      "source": "src/loommode/host/web_profiles.py",
+      "target": "src/loommode/host/web_profiles.py"
+    },
+    {
       "source": "src/loommode/host/windows.py",
       "target": "src/loommode/host/windows.py"
+    },
+    {
+      "source": "src/loommode/plugins/__init__.py",
+      "target": "src/loommode/plugins/__init__.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/__init__.py",
+      "target": "src/loommode/plugins/mobile_notification/__init__.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/boundaries.py",
+      "target": "src/loommode/plugins/mobile_notification/boundaries.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/configure.py",
+      "target": "src/loommode/plugins/mobile_notification/configure.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/sender.py",
+      "target": "src/loommode/plugins/mobile_notification/sender.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/settings.py",
+      "target": "src/loommode/plugins/mobile_notification/settings.py"
+    },
+    {
+      "source": "src/loommode/plugins/mobile_notification/transport.py",
+      "target": "src/loommode/plugins/mobile_notification/transport.py"
     },
     {
       "source": "src/loommode/roles/__init__.py",
@@ -144,6 +308,10 @@
     {
       "source": "src/loommode/roles/contracts.py",
       "target": "src/loommode/roles/contracts.py"
+    },
+    {
+      "source": "src/loommode/roles/deepseek_runtime.py",
+      "target": "src/loommode/roles/deepseek_runtime.py"
     },
     {
       "source": "src/loommode/roles/explanation.py",
@@ -166,6 +334,10 @@
       "target": "src/loommode/tools/__init__.py"
     },
     {
+      "source": "src/loommode/tools/development.py",
+      "target": "src/loommode/tools/development.py"
+    },
+    {
       "source": "src/loommode/tools/filesystem.py",
       "target": "src/loommode/tools/filesystem.py"
     },
@@ -180,6 +352,10 @@
     {
       "source": "src/loommode/tools/process_stop.py",
       "target": "src/loommode/tools/process_stop.py"
+    },
+    {
+      "source": "src/loommode/tools/project_test.py",
+      "target": "src/loommode/tools/project_test.py"
     },
     {
       "source": "src/loommode/tools/runtime.py",
@@ -262,86 +438,6 @@
       "target": "src/loommode_binding.py"
     },
     {
-      "source": "pyproject.toml",
-      "target": "pyproject.toml"
-    },
-    {
-      "source": "tools/loommode.py",
-      "target": "tools/loommode.py"
-    },
-    {
-      "source": "tools/loommode_binding.py",
-      "target": "tools/loommode_binding.py"
-    },
-    {
-      "source": "tools/loommode_codex_factory.py",
-      "target": "tools/loommode_codex_factory.py"
-    },
-    {
-      "source": "tools/loommode_bootstrap_preflight.py",
-      "target": "tools/loommode_bootstrap_preflight.py"
-    },
-    {
-      "source": "tools/loommode_work_package.py",
-      "target": "tools/loommode_work_package.py"
-    },
-    {
-      "source": "tools/agent_test_setup.py",
-      "target": "tools/agent_test_setup.py"
-    },
-    {
-      "source": "tools/agent_test_caller.py",
-      "target": "tools/agent_test_caller.py"
-    },
-    {
-      "source": "tools/agent_test_verify.py",
-      "target": "tools/agent_test_verify.py"
-    },
-    {
-      "source": "tools/agent_test_package.py",
-      "target": "tools/agent_test_package.py"
-    },
-    {
-      "source": "tools/agent_test_integrity.py",
-      "target": "tools/agent_test_integrity.py"
-    },
-    {
-      "source": "config/canonical_binding.example.json",
-      "target": "config/canonical_binding.example.json"
-    },
-    {
-      "source": "config/codex_bootstrap.example.json",
-      "target": "config/codex_bootstrap.example.json"
-    },
-    {
-      "source": "config/agent_test_request.example.json",
-      "target": "config/agent_test_request.example.json"
-    },
-    {
-      "source": "config/agent_test_resource.example.json",
-      "target": "config/agent_test_resource.example.json"
-    },
-    {
-      "source": "config/agent_test_package.json",
-      "target": "config/agent_test_package.json"
-    },
-    {
-      "source": "config/roles/Promoter.md",
-      "target": "config/roles/Promoter.md"
-    },
-    {
-      "source": "config/roles/Constraint.md",
-      "target": "config/roles/Constraint.md"
-    },
-    {
-      "source": "config/roles/Discussant.md",
-      "target": "config/roles/Discussant.md"
-    },
-    {
-      "source": "config/roles/Decision.md",
-      "target": "config/roles/Decision.md"
-    },
-    {
       "source": "tests/__init__.py",
       "target": "tests/__init__.py"
     },
@@ -350,8 +446,20 @@
       "target": "tests/fake_workflow_adapter.py"
     },
     {
+      "source": "tests/fixtures/fake_app_server.py",
+      "target": "tests/fixtures/fake_app_server.py"
+    },
+    {
       "source": "tests/support.py",
       "target": "tests/support.py"
+    },
+    {
+      "source": "tests/test_agent_test_diagnostics.py",
+      "target": "tests/test_agent_test_diagnostics.py"
+    },
+    {
+      "source": "tests/test_agent_test_package.py",
+      "target": "tests/test_agent_test_package.py"
     },
     {
       "source": "tests/test_bootstrap_namespace.py",
@@ -382,6 +490,10 @@
       "target": "tests/test_host_execution_handoff.py"
     },
     {
+      "source": "tests/test_mobile_notification.py",
+      "target": "tests/test_mobile_notification.py"
+    },
+    {
       "source": "tests/test_native_executor_admission.py",
       "target": "tests/test_native_executor_admission.py"
     },
@@ -398,8 +510,20 @@
       "target": "tests/test_no_dev_change.py"
     },
     {
+      "source": "tests/test_post_acceptance_stop.py",
+      "target": "tests/test_post_acceptance_stop.py"
+    },
+    {
+      "source": "tests/test_project_tools.py",
+      "target": "tests/test_project_tools.py"
+    },
+    {
       "source": "tests/test_public_bootstrap.py",
       "target": "tests/test_public_bootstrap.py"
+    },
+    {
+      "source": "tests/test_web_console.py",
+      "target": "tests/test_web_console.py"
     },
     {
       "source": "tests/test_workflow_runtime.py",
@@ -410,72 +534,60 @@
       "target": "tests/workflow_support.py"
     },
     {
-      "source": "tests/test_agent_test_package.py",
-      "target": "tests/test_agent_test_package.py"
-    },
-    {
-      "source": "tests/fixtures/fake_app_server.py",
-      "target": "tests/fixtures/fake_app_server.py"
-    },
-    {
-      "source": "docs/Agent_Test_README.md",
-      "target": "README.md"
-    },
-    {
-      "source": "docs/Agent_Test_Install.md",
-      "target": "AGENT_INSTALL.md"
-    },
-    {
-      "source": "docs/Agent_Test_Rights.md",
-      "target": "LICENSE_SCOPE.md"
-    },
-    {
-      "source": "docs/Agent_Test_Dependencies.md",
-      "target": "DEPENDENCIES.md"
-    },
-    {
-      "source": "docs/Agent_Test_Release_Notes.md",
-      "target": "RELEASE_NOTES.md"
-    },
-    {
-      "source": "LICENSE",
-      "target": "LICENSE"
-    },
-    {
-      "source": "CONTRIBUTING.md",
-      "target": "CONTRIBUTING.md"
-    },
-    {
-      "source": "TRADEMARK.md",
-      "target": "TRADEMARK.md"
-    },
-    {
-      "source": "tests/test_agent_test_diagnostics.py",
-      "target": "tests/test_agent_test_diagnostics.py"
+      "source": "tools/agent_test_caller.py",
+      "target": "tools/agent_test_caller.py"
     },
     {
       "source": "tools/agent_test_handoff.py",
       "target": "tools/agent_test_handoff.py"
     },
     {
-      "source": "docs/Retest_START_HERE_zh.md",
-      "target": "START_HERE.md"
+      "source": "tools/agent_test_integrity.py",
+      "target": "tools/agent_test_integrity.py"
     },
     {
-      "source": "docs/Retest_KNOWN_ISSUES.md",
-      "target": "KNOWN_ISSUES.md"
+      "source": "tools/agent_test_package.py",
+      "target": "tools/agent_test_package.py"
     },
     {
-      "source": "docs/Retest_TEST_REPORT_TEMPLATE.md",
-      "target": "TEST_REPORT_TEMPLATE.md"
+      "source": "tools/agent_test_setup.py",
+      "target": "tools/agent_test_setup.py"
     },
     {
-      "source": "docs/Retest_ISSUES_TEMPLATE.md",
-      "target": "ISSUES_TEMPLATE.md"
+      "source": "tools/agent_test_verify.py",
+      "target": "tools/agent_test_verify.py"
     },
     {
-      "source": "tests/test_post_acceptance_stop.py",
-      "target": "tests/test_post_acceptance_stop.py"
+      "source": "tools/loommode.py",
+      "target": "tools/loommode.py"
+    },
+    {
+      "source": "tools/loommode_binding.py",
+      "target": "tools/loommode_binding.py"
+    },
+    {
+      "source": "tools/loommode_bootstrap_preflight.py",
+      "target": "tools/loommode_bootstrap_preflight.py"
+    },
+    {
+      "source": "tools/loommode_codex_factory.py",
+      "target": "tools/loommode_codex_factory.py"
+    },
+    {
+      "source": "tools/loommode_decision_entry.py",
+      "target": "tools/loommode_decision_entry.py"
+    },
+    {
+      "source": "tools/loommode_decision_host.py",
+      "target": "tools/loommode_decision_host.py"
+    },
+    {
+      "source": "tools/loommode_ui.py",
+      "target": "tools/loommode_ui.py"
+    },
+    {
+      "source": "tools/loommode_work_package.py",
+      "target": "tools/loommode_work_package.py"
     }
   ]
 }

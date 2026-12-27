@@ -1,4 +1,4 @@
-"""Generate pinned one-Task configuration only; inert unless explicitly activated.
+"""Prepare a pinned Objective or legacy one-Task setup without starting a Host.
 
 Original Owner Stage/resource/supplement files are supplied independently.
 This tool never writes Owner authorization, relay attestation or business files.
@@ -13,7 +13,7 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
-from loommode.host.bootstrap import _pinned, _regular, _directory, _output_path, inspect_config
+from loommode.host.bootstrap import CallerVerification, _binary, _pinned, _regular, _directory, _output_path, inspect_config
 from loommode.workflow.errors import WorkflowError
 from loommode.workflow.state import unique_json_object
 
@@ -31,9 +31,111 @@ def put(path, value):
     return pin(path)
 
 
+def prepare_finite(request, target, *, activate, owner_source_sha256):
+    config_pin, owner = request['bootstrap'], request['owner_source']
+    _pinned(owner)
+    facts = inspect_config(config_pin['path'], expected_sha256=config_pin['sha256'])
+    config = facts['value']
+    if (config['schema_version'] != 3 or 'continuation' not in config
+            or owner not in config['authorities'].values()):
+        raise WorkflowError('finite setup requires a current pinned delegation and original Owner source')
+    if activate and (owner_source_sha256 != owner['sha256'] or not config['grants']['allow_progress']):
+        raise WorkflowError('explicit current Owner-source pin and progress grant required')
+    from loommode.host.bootstrap import preflight
+    preflight(config_pin['path'], expected_sha256=config_pin['sha256'])
+    target = Path(target).absolute()
+    _output_path(target.parent, target)
+    if target.is_relative_to(ROOT) or any(root.is_relative_to(target) or target.is_relative_to(root)
+                                         for root in facts['roots'].values()):
+        raise WorkflowError('management inputs must be disjoint from project and runtime stores')
+    target.mkdir()
+    factory = put(target/'factory.py', f'''from loommode.host.bootstrap import create_host as assemble
+from loommode.workflow.errors import WorkflowError
+CANONICAL_FACTORY_API = 1
+CONFIG = {config_pin!r}
+def create_host(*, canonical_context):
+    if not {bool(activate)!r}:
+        raise WorkflowError("inert finite setup cannot start a Host")
+    return assemble(CONFIG["path"], expected_sha256=CONFIG["sha256"], canonical_context=canonical_context)
+''')
+    ref = config['stage_authorization_ref']
+    binding = {'schema_version': 1, 'project': config['project'], 'stage_id': config['stage_id'],
+               'workspace': str(facts['roots']['workspace']), 'stage_authorization_ref': ref,
+               'stage_authorization_sha256': hashlib.sha256(facts['authorities'][ref].encode()).hexdigest(),
+               'decision_role': 'Decision', 'grants': config['grants'],
+               'runtime': {'kind': 'development', 'source_root': str(ROOT / 'src'),
+                           'approval_ref': 'owner-original'}, 'factory': factory}
+    binding_pin = put(target/'canonical-binding.json', binding)
+    result = {'origin': 'FINITE_SETUP_CONFIGURATION_ONLY', 'active': bool(activate), 'authority_authenticated': False,
+              'binding': binding_pin, 'model_calls': 0}
+    put(target/'SETUP.json', result)
+    return result
+
+
+def prepare_objective(request, target, *, activate, owner_source_sha256):
+    from loommode.tools.project_test import ProjectTestSandbox
+    from loommode.workflow.governance import ScopeGrant, stage_tuple
+
+    required = {'kind', 'opening_stage', 'owner_source', 'resource_authorization',
+                'codex_binary', 'test_python', 'readable_paths'}
+    if set(request) != required:
+        raise WorkflowError('explicit public Objective setup request required')
+    owner = request['owner_source']
+    _, owner_raw = _pinned(owner)
+    grant = ScopeGrant.from_authority('objective', owner_raw.decode('utf-8-sig'))
+    stage = request['opening_stage']
+    if grant.scope != 'OBJECTIVE' or not grant.covers_stage(stage):
+        raise WorkflowError('opening Stage must be covered by the original Objective')
+    if activate and owner_source_sha256 != owner['sha256']:
+        raise WorkflowError('activation requires the exact original Owner-source hash')
+    _, resource_raw = _pinned(request['resource_authorization'])
+    resource = json.loads(resource_raw, object_pairs_hook=unique_json_object)
+    roots = {'workspace': _directory(grant.workspace)}
+    roots.update({key: _directory(resource[key]) for key in ('records_root', 'runtime_root')})
+    target = Path(target).absolute()
+    _output_path(target.parent, target)
+    if (target == ROOT or target.is_relative_to(ROOT) or ROOT.is_relative_to(target)
+            or any(root.is_relative_to(target) or target.is_relative_to(root) for root in roots.values())):
+        raise WorkflowError('management inputs must be disjoint from installation, project and runtime stores')
+    policy = pin(ROOT / 'config/policy/Objective_2.1.0.md')
+    python = _binary(request['test_python'], name='Python')
+    codex = _binary(request['codex_binary'])
+    launcher = ProjectTestSandbox(codex, roots['runtime_root'] / 'project-tests',
+                                  python.resolve(strict=True), request['test_python']['sha256'])
+    config = {
+        'schema_version': 3, 'project': grant.project, 'stage_id': stage,
+        **{key: str(root) for key, root in roots.items()}, 'records_tuple': list(stage_tuple(stage)),
+        'stage_authorization_ref': 'objective',
+        **dict.fromkeys(('governance_policy_ref', 'soft_window_policy_ref', 'objective_policy_ref',
+                         'development_policy_ref', 'collaboration_policy_ref'), 'public-objective-policy'),
+        'authorities': {'objective': owner, 'resources': request['resource_authorization'],
+                        'public-objective-policy': policy},
+        'roles': {role: pin(ROOT / 'config/roles' / (role + '.md'))
+                  for role in ('Promoter', 'Constraint', 'Discussant', 'Decision')},
+        'codex': {'binary': request['codex_binary'], 'supported_versions': ['0.160.1'],
+                  'connect_on_assembly': bool(activate), 'executor_mode': 'host_bounded'},
+        'project_test_python': request['test_python'],
+        'policy': {'readable': request['readable_paths'], 'writable': [],
+                   'tests': [{'test_id': 'unit', 'argv': list(launcher.discovery),
+                              'cwd': '.', 'timeout_seconds': 120}]},
+        'task_policies': {},
+        'grants': {'allow_progress': bool(activate), 'allow_owner_events': bool(activate),
+                   'local_commit_authorized': resource.get('local_commit_authorized') is True},
+        'continuation': {'grant_ref': 'objective', 'resource_ref': 'resources', 'successors': []},
+    }
+    target.mkdir()
+    config_pin = put(target / 'bootstrap.json', config)
+    return prepare_finite({'bootstrap': config_pin, 'owner_source': owner}, target / 'canonical',
+                          activate=activate, owner_source_sha256=owner_source_sha256)
+
+
 def prepare(request_path, target, *, activate=False, owner_source_sha256=None):
     request_pin = pin(request_path)
     request = json.loads(_pinned(request_pin)[1], object_pairs_hook=unique_json_object)
+    if isinstance(request, dict) and request.get('kind') == 'LOOMMODE_2_1_OBJECTIVE_SETUP':
+        return prepare_objective(request, target, activate=activate, owner_source_sha256=owner_source_sha256)
+    if isinstance(request, dict) and set(request) == {'bootstrap', 'owner_source'}:
+        return prepare_finite(request, target, activate=activate, owner_source_sha256=owner_source_sha256)
     fields = {'project','stage_id','task_id','caller_id','workspace','records_root','runtime_root',
               'records_tuple','owner_source','stage_authority','resource_authorization','resource_supplement',
               'codex','policy'}
@@ -55,9 +157,7 @@ def prepare(request_path, target, *, activate=False, owner_source_sha256=None):
     if any(resource.get(k) != v for k,v in expected.items()):
         raise WorkflowError('resource original must select exact distinct immutable sources')
     limits = resource['limits']
-    if (not 1 <= limits['max_run_turns'] <= 100 or not 1 <= limits['per_turn_seconds'] <= 600
-            or not 1800 < limits['total_seconds'] <= 86400 or limits['max_additional_charge'] != 0):
-        raise WorkflowError('finite one-Task subscription-only limits required, including normal review window')
+    CallerVerification.validate_limits(limits)
     for key in ('workspace','records_root','runtime_root'):
         _directory(request[key])
     target = Path(target).absolute()
@@ -84,7 +184,8 @@ def prepare(request_path, target, *, activate=False, owner_source_sha256=None):
               'stage_authorization_ref':'owner-stage', 'authorities':authorities,
               'roles':{role:pin(ROOT/'config/roles'/(role+'.md')) for role in ('Promoter','Constraint','Discussant','Decision')},
               'codex':{**request['codex'],'connect_on_assembly':bool(activate)},
-              'policy':request['policy'], 'task_policies':{request['task_id']:request['policy']},
+              'policy':{k: v for k, v in request['policy'].items() if k != 'required_test_ids'},
+              'task_policies':{request['task_id']:request['policy']},
               'grants':{'allow_progress':bool(activate),'allow_owner_events':bool(activate),'local_commit_authorized':False},
               'caller_verification_ref':'caller-input'}
     config_pin = put(target/'bootstrap.json', config)

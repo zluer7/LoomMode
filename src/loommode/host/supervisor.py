@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from loommode.workflow.errors import WorkflowError
 from loommode.workflow.state import identity
-from loommode.workflow.transitions import Node, Role, STOP_NODES
+from loommode.workflow.transitions import Node, Role, STOP_NODES, TABLE
 from .driver import DecisionHost
 from .requests import DelegationRequest, OwnerRequest
 from .state_view import _digest
@@ -47,6 +47,8 @@ class _Operation:
     finished: Event = field(default_factory=Event)
     outcome: dict[str, Any] | None = None
     error: str | None = None
+    before_node: str | None = None
+    before_delegation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,10 +104,36 @@ class SupervisorHost:
         self._renewal_requested = False
         self._last_renewal = None
         self._stage_candidates = {}
+        self._deferred_candidates = set()
         self._completed_stages = []
+        self.objective_successor_factory = None
+        self.finite_caller = None
+        self.ordinary_usage_preflight = None
+        self._progress_block = None
+        self._mobile_observer = None
+        self._mobile_initialized = False
         self.host.windows.notify = lambda: self._queue.put(_WINDOW_WAKE)
 
-    def register_stage_candidate(self, engine):
+    def refresh_mobile_notifications(self):
+        self._mobile_initialized = True
+        try:
+            if self._mobile_observer is None:
+                from loommode.plugins.mobile_notification.boundaries import Observer
+                self._mobile_observer = Observer(self.host.engine.state.project, self.entry.projection.workspace, self.run_id)
+            if not self._closing:
+                self._mobile_observer.refresh()
+            return True
+        except Exception:
+            return False  # An optional integration cannot fence dispatch or ownership.
+
+    def _mobile_boundary(self, method, *args):
+        if self._mobile_observer is not None:
+            try:
+                getattr(self._mobile_observer, method)(*args)
+            except Exception:
+                pass
+
+    def register_stage_candidate(self, engine, *, deferred=False):
         """Trusted startup registers a pinned unit; registration is not permission."""
         with self._condition:
             if self._selection is not None:
@@ -121,6 +149,10 @@ class SupervisorHost:
             self._validate_candidate_runtime(engine)
             if engine.state.stage_id in self._stage_candidates:
                 raise WorkflowError('duplicate Stage candidate')
+            if deferred:
+                if engine.store.path.exists():
+                    raise WorkflowError('unstarted successor already has durable State')
+                self._deferred_candidates.add(engine.state.stage_id)
             self._stage_candidates[engine.state.stage_id] = (engine, self._candidate_digest(engine))
 
     def _candidate_digest(self, engine):
@@ -138,6 +170,7 @@ class SupervisorHost:
             'registry': id(getattr(getattr(engine.roles, 'adapter', None), 'registry', None)),
             'policy_provider': id(getattr(engine.executor, 'policy_provider', None)),
             'scope_grants': {k: v.as_dict() for k, v in engine.scope_grants.items()},
+            'soft_window_policy': None if engine.soft_window_policy is None else dict(engine.soft_window_policy),
             'stage_policy': repr(policy), 'task_policies': repr(getattr(engine.executor, 'task_policies', None)),
             'role_policy': repr(getattr(engine.roles, 'policy', None)),
             'role_profiles': repr(getattr(getattr(engine.roles, 'profiles', None), 'defaults', None))})
@@ -154,8 +187,9 @@ class SupervisorHost:
 
     def _verify_candidate_binding(self, candidate, expected):
         self._validate_candidate_runtime(candidate)
-        if (self._candidate_digest(candidate) != expected
-                or json.loads(candidate.store.path.read_text(encoding='utf-8')) != candidate.state.as_dict()):
+        different = (candidate.store.path.exists() if candidate.state.stage_id in self._deferred_candidates
+                     else json.loads(candidate.store.path.read_text(encoding='utf-8')) != candidate.state.as_dict())
+        if self._candidate_digest(candidate) != expected or different:
             raise WorkflowError('registered successor binding changed; handoff fenced')
 
     def _validate_candidate_runtime(self, engine):
@@ -258,7 +292,7 @@ class SupervisorHost:
         """Called only by serialized loop after join and actual soft close."""
         engine = self.host.engine
         grant = engine.grant()
-        if not engine.state.stage_closed or self.host.stop_requested:
+        if not engine.state.stage_closed or self.host.stop_requested or self._closing:
             return False
         completed = {row['stage_id'] for row in self._completed_stages}
         if engine.state.stage_id not in completed:
@@ -267,16 +301,36 @@ class SupervisorHost:
                 'promotion_refs': list(engine.state.artifact_refs.get('MAJOR_PHASE_PROMOTION', [])),
                 'sync_application_refs': list(engine.state.artifact_refs.get('SYNC_APPLICATION', [])),
                 'owner_accepted': engine.state.owner_accepted, 'checkpoints': dict(engine.state.task_checkpoint_refs)})
-        if grant.scope not in {'MAJOR_PHASE', 'EXPLICIT_BOUNDED_SCOPE'}:
+        if grant.scope not in {'MAJOR_PHASE', 'EXPLICIT_BOUNDED_SCOPE', 'OBJECTIVE'}:
             return False
-        remaining = [stage for stage in grant.stage_ids if stage not in {row['stage_id'] for row in self._completed_stages}]
+        objective_ref = None
+        if grant.scope == 'OBJECTIVE':
+            if engine.state.scope_completion:
+                return False
+            objective_ref = engine.state.stage_closeout_ref
+            closeout = engine.artifacts.read_json(objective_ref)
+            decision = closeout['objective_decision']
+            successor = decision['next_stage']
+            remaining = [successor['stage_id']] if successor else []
+        else:
+            remaining = [stage for stage in grant.stage_ids if stage not in {row['stage_id'] for row in self._completed_stages}]
         if not remaining:
-            if len(grant.stage_ids) > 1 and not engine.state.scope_completion:
-                self._complete_broader_scope(grant)
+            if (objective_ref or len(grant.stage_ids) > 1) and not engine.state.scope_completion:
+                self._complete_broader_scope(grant, objective_ref=objective_ref)
             return False
         if self._operation or self._pending:
             raise WorkflowError('Stage handoff requires joined Worker and empty dispatch slot')
-        pair = self._stage_candidates.get(remaining[0])
+        stage_id = remaining[0]
+        if objective_ref:
+            if (not self.objective_successor_factory or not self.finite_caller or not grant.covers_stage(stage_id)
+                    or stage_id in self.finite_caller.stages):
+                raise WorkflowError('objective successor conflicts with authorized namespace or used Stage')
+            candidate, stage_facts = self.objective_successor_factory(stage_id)
+            self._validate_candidate_runtime(candidate)
+            self._deferred_candidates.add(stage_id)
+            self._stage_candidates[stage_id] = (candidate, self._candidate_digest(candidate))
+            self.finite_caller.stages[stage_id] = stage_facts
+        pair = self._stage_candidates.get(stage_id)
         if not pair:
             raise WorkflowError('authorized successor is not explicitly registered/pinned')
         candidate, expected = pair
@@ -285,16 +339,39 @@ class SupervisorHost:
             raise WorkflowError('successor lacks the same actual broader Owner grant')
         if candidate.commit_authorized != engine.commit_authorized:
             raise WorkflowError('successor changes checkpoint permission')
+        if self.finite_caller:
+            self.finite_caller.check(successor=candidate.state.stage_id)
+            from loommode.workflow.governance import validate_triage
+            state = engine.state
+            if (state.in_flight_activity or not state.machine_close_ready or not state.stage_acceptance_ref
+                    or validate_triage(state.issue_triage, state.stage_issues)
+                    or self._started_workers != self._joined_workers):
+                raise WorkflowError('finite successor lacks closed predecessor evidence and joined ownership')
+            predecessor = copy.deepcopy(self._completed_stages[-1])
+            predecessor['acceptance_ref'] = state.stage_acceptance_ref
+            predecessor['stage_record_refs'] = list(state.artifact_refs.get('STAGE_RECORD', []))
+            if engine.soft_window_policy is not None:
+                engine.soft_window_enabled(Node.SOFT_ACCEPTANCE_WAIT)
+                predecessor['soft_window_policy_ref'] = state.artifact_refs['HOST_STAGE_SOFT_WINDOW_POLICY'][0]
+                predecessor['soft_window_events'] = copy.deepcopy(state.soft_window_events)
+            if not predecessor['stage_record_refs']:
+                raise WorkflowError('finite successor requires the formal predecessor Stage Record')
+            for ref in (predecessor['acceptance_ref'], *predecessor['stage_record_refs'],
+                        *predecessor['checkpoints'].values()):
+                engine.artifacts.read(ref)
         reconciled_target = self._successor_target_reconciliation(candidate)
         program_input = self._successor_program_input(candidate)
         engine.artifacts.read(engine.state.stage_closeout_ref)
         engine.artifacts.read(engine.state.stage_knowledge_ref)
+        stage_sessions = getattr(engine.roles, 'stage_session_run_id', None)
         for component in (engine.roles, engine.executor):
             renew = getattr(component, 'renew_contexts', None)
             if renew:
-                outcome = renew()
+                outcome = (renew(reason='STAGE_HANDOFF') if stage_sessions and component is engine.roles else renew())
                 if outcome.get('preserved'):
                     raise WorkflowError('old Stage contexts remain protected; no relabel/handoff')
+        if stage_sessions and engine.roles.adapter.renewal_due:
+            engine.roles.adapter.renew_process()
         from .state_view import StateProjection
         registry = self.entry.projection.registry
         workspace = self.entry.projection.workspace
@@ -302,8 +379,18 @@ class SupervisorHost:
         with self.host._managed_operation(self), self.host._exclusive():
             # Retirement can run callbacks; verify again before adopting any binding.
             self._verify_candidate_binding(candidate, expected)
+            if self.finite_caller:
+                self.finite_caller.check(successor=candidate.state.stage_id)
+                candidate.state.active_grant = grant.as_dict()
+                decision_evidence = {'objective_decision_ref': objective_ref} if objective_ref else {}
+                ref = candidate._save_artifact(candidate.state, 'DECISION', json.dumps({
+                    'origin': 'HOST_FINITE_STAGE_HANDOFF', 'run_id': self.run_id,
+                    'stage_id': candidate.state.stage_id, 'parent': grant.as_dict(), 'predecessor': predecessor,
+                    'accounting': self.finite_caller.snapshot(), **decision_evidence}, ensure_ascii=False))
+                candidate.state.artifact_refs.setdefault('HOST_FINITE_STAGE_HANDOFF', []).append(ref)
+                candidate.store.save(candidate.state)
             for key in ('state', 'store', 'artifacts', 'roles', 'executor', 'authority', 'commit_authorized',
-                        'memory_authority', 'scope_grants', 'stage_grant'):
+                        'memory_authority', 'scope_grants', 'stage_grant', 'soft_window_policy', 'business_limits'):
                 setattr(engine, key, getattr(candidate, key))
             engine.state.active_grant = grant.as_dict()
             if reconciled_target:
@@ -315,7 +402,8 @@ class SupervisorHost:
                 ref = engine._save_artifact(engine.state,'DECISION',json.dumps({
                     'origin':'HOST_SUCCESSOR_PROGRAM_INPUT','target_stage':engine.state.stage_id,**program_input}))
                 engine.state.artifact_refs.setdefault('PROGRAM_INPUT',[]).append(ref)
-            engine.store.save(engine.state)
+            if self.finite_caller is None:
+                engine.store.save(engine.state)
             self.entry.projection = StateProjection(project=engine.state.project, stage_id=engine.state.stage_id,
                 workspace=workspace, artifacts=engine.artifacts, registry=registry, state_provider=lambda: engine.state,
                 source_ref=str(engine.store.path), authority_materials=engine.authority, is_busy=lambda: engine._busy)
@@ -331,10 +419,20 @@ class SupervisorHost:
         assert getattr(engine, '_managed_host_owner', None) is owner
         return True
 
-    def _complete_broader_scope(self, grant):
+    def _check_stage_handoff(self):
+        try:
+            self._handoff()
+        except (OSError, ValueError) as exc:
+            self._failure = 'Joined Stage boundary refused continuation: ' + str(exc)
+
+    def _complete_broader_scope(self, grant, *, objective_ref=None):
         engine = self.host.engine
         rows = copy.deepcopy(self._completed_stages)
-        if {row['stage_id'] for row in rows} != set(grant.stage_ids):
+        if objective_ref:
+            if (not rows or rows[-1]['closeout_ref'] != objective_ref
+                    or any(not grant.covers_stage(row['stage_id']) for row in rows)):
+                raise WorkflowError('objective completion lacks the confirmed Stage chain')
+        elif {row['stage_id'] for row in rows} != set(grant.stage_ids):
             raise WorkflowError('broader completion omits declared Stage membership')
         for row in rows:
             row['checkpoints'] = {task: ref for task, ref in row['checkpoints'].items()
@@ -353,6 +451,10 @@ class SupervisorHost:
             'remaining_stage_work': ['Declared Stage membership exhausted; further work requires a new actual grant.'],
             'reason': 'All declared Stages reached actual fresh acceptance, Knowledge, final Decision closeout and soft/explicit acceptance boundaries.',
             'owner_accepted': False}
+        if objective_ref:
+            completion.update(objective_decision_ref=objective_ref, reason=(
+                'Decision closed the original objective on actual Stage closeout and checkpoint evidence.'),
+                remaining_stage_work=[])
         with self.host._managed_operation(self), self.host._exclusive():
             ref = engine._save_artifact(engine.state, 'DECISION', json.dumps(completion, ensure_ascii=False))
             engine.state.scope_completion = {**completion, 'result_ref': ref}
@@ -366,8 +468,17 @@ class SupervisorHost:
         if not isinstance(request, DelegationRequest):
             raise WorkflowError("explicit live DelegationRequest required")
         request.validate()
+        if scope_name(request.scope) == 'OBJECTIVE' and (self.finite_caller is None or self.objective_successor_factory is None):
+            raise WorkflowError('objective START requires its original bounded resource and assembly')
+        if self.finite_caller:
+            grant = self.finite_caller.grant
+            if (scope_name(request.scope), request.scope_id, request.authority_ref, request.authority_sha256) != (
+                    grant.scope, grant.scope_id, grant.authority_ref, grant.authority_sha256):
+                raise WorkflowError('finite START requires the original bounded Scope, not another selection')
         if type(automatic) is not bool:
             raise WorkflowError("automatic continuation must be an explicit boolean")
+        if not self._mobile_initialized:
+            self.refresh_mobile_notifications()
         selection = (request, series_id, series_plan_ref, automatic)
         with self._condition:
             if self._selection is not None:
@@ -441,18 +552,34 @@ class SupervisorHost:
 
     def _queue_automatic(self) -> None:
         """Initial kick or a joined completion, never a timer or business choice."""
-        if not self._automatic or self._closing or self._failure or self._pending or self._operation or self.host.stop_requested:
+        if (not self._automatic or self._closing or self._failure or self._pending or self._operation
+                or self._progress_block or self.host.stop_requested):
             return
         facts, _ = self.host._delegation_facts()
         if Node(self.host.engine.state.current_node) in WINDOW_NODES:
             return
         if facts["status"] != "PENDING" or Node(self.host.engine.state.current_node) in STOP_NODES:
             return
+        self._progress_block = None
         try:
             self.submit(self.event())
         except Exception as exc:
-            self._failure = f"Automatic continuation stopped before dispatch; inspect bound facts: {exc}"
-            self._phase = "STOPPED"
+            if self._progress_block is None:
+                self._failure = f"Automatic continuation stopped before dispatch; inspect bound facts: {exc}"
+                self._phase = "STOPPED"
+
+    def _check_progress(self):
+        engine = self.host.engine
+        if engine.state.current_node == Node.COMMIT_AUTHORIZATION.value and not engine.commit_authorized:
+            raise WorkflowError('COMMIT_AUTHORIZATION awaits explicit Stage Git authorization')
+        if self.finite_caller:
+            self.finite_caller.check(capacity=self._requires_model_turn())
+        self._progress_block = None
+
+    def _requires_model_turn(self):
+        engine = self.host.engine
+        node = Node(engine.state.current_node)
+        return node in TABLE and node != Node.EXECUTOR_LOCAL_COMMIT and not engine._resolved_output(engine.state, node)
 
     def resume(self) -> dict[str, Any]:
         """Idempotent automatic wake-up; manual callers explicitly submit events."""
@@ -461,6 +588,7 @@ class SupervisorHost:
                 raise WorkflowError("resume/run requires an explicitly started automatic managed run")
             if self._closing:
                 raise WorkflowError("closed managed Host cannot resume")
+            self._progress_block = None
             self._queue_automatic()
             return {**self.status(), "status": "AUTO_RUNNING" if self._phase == "RUNNING" else "STOPPED"}
 
@@ -513,6 +641,8 @@ class SupervisorHost:
                 "accepting_events": alive and not self._closing and self._failure is None,
                 "sequence": self._sequence, "pending_event": self._pending.kind if self._pending else None,
                 "automatic": self._automatic, "update_cursor": self._update_cursor,
+                "progress_block": self._progress_block,
+                "dispatch_accounting": self.finite_caller.snapshot() if self.finite_caller else None,
                 "delivery": {"consumed": self._final_delivery is not None,
                              "notification_id": self._final_delivery["notification_id"] if self._final_delivery else None},
                 "current_grants": self._grants(),
@@ -583,13 +713,13 @@ class SupervisorHost:
             with self.host._managed_operation(self):
                 return self.host.verify_caller_relay()
 
-    def _renew_at_boundary(self) -> None:
+    def _renew_at_boundary(self, *, automatic: bool = False) -> None:
         if self._operation or self._pending or self._closing or self._failure:
             raise WorkflowError("renewal is not at a joined Worker boundary")
         self._validate_binding()
         with self.host._managed_operation(self), self.host._exclusive():
-            self._last_renewal = self.host.engine.renew_contexts()
-        self._renewal_requested = bool(self._last_renewal.get("deferred"))
+            self._last_renewal = self.host.engine.renew_contexts(automatic=automatic)
+        self._renewal_requested = not automatic and bool(self._last_renewal.get("deferred"))
 
     def take_final_reply(self) -> dict[str, Any] | None:
         """Atomically consume one actually retired, verified selected-run reply."""
@@ -639,7 +769,12 @@ class SupervisorHost:
         if self._grants() != binding["grants"]:
             raise WorkflowError("managed Host/Stage grants changed; inspect before continuing")
         text = engine.authority.get(binding["stage_authorization_ref"])
-        if (snapshot.view["issues"] or snapshot.view["project"] != binding["project"]
+        issues = snapshot.view["issues"]
+        if engine.business_limits is not None:
+            # Role-memory text is a view dependency here. The actual memory
+            # action still reads and validates its own required inputs.
+            issues = [item for item in issues if item['source'] != 'ROLE_EXPERIENCE']
+        if (issues or snapshot.view["project"] != binding["project"]
                 or snapshot.view["stage_id"] != binding["stage_id"]
                 or snapshot.view["workspace"] != binding["workspace"]
                 or engine.state.stage_input_ref != binding["stage_authorization_ref"]
@@ -698,6 +833,13 @@ class SupervisorHost:
                         raise WorkflowError("managed delegation has no pending authorized progression")
             except WorkflowError as exc:
                 self._reject(str(exc))
+            if event.kind == "ADVANCE":
+                try:
+                    self._check_progress()
+                except WorkflowError as exc:
+                    self._progress_block = str(exc)
+                    self._phase = "WAITING"
+                    self._reject(self._progress_block)
             if (event.kind == 'OWNER' and event.owner_request.kind in {'DIRECTION', 'CHECK'}
                     and Node(self.host.engine.state.current_node) in WINDOW_NODES):
                 request = event.owner_request
@@ -725,7 +867,19 @@ class SupervisorHost:
                         or operation.event.task_id != self.host.engine.state.task_id):
                     raise WorkflowError("queued event snapshot/Task changed before dispatch")
                 if operation.event.kind == "ADVANCE":
-                    operation.outcome = self.host.advance(1)
+                    try:
+                        self._check_progress()
+                        if self._requires_model_turn():
+                            if self.finite_caller:
+                                self.finite_caller.check_usage()
+                            elif self.ordinary_usage_preflight:
+                                self.ordinary_usage_preflight()
+                        if self.finite_caller and self.host.engine.business_limits is None:
+                            self.finite_caller.check_git_boundary()
+                    except WorkflowError as exc:
+                        operation.outcome = {**self.host.status(), "status": "PROGRESS_BLOCKED", "error": str(exc)}
+                    else:
+                        operation.outcome = self.host.advance(1)
                 else:
                     before_state = _digest(self.host.engine.state.as_dict())
                     before_requests = copy.deepcopy(self.host._requests)
@@ -767,6 +921,7 @@ class SupervisorHost:
         if operation.thread.is_alive():
             raise WorkflowError("Worker join did not prove exit; ownership retained")
         with self._condition:
+            preexisting_failure = self._failure
             self._joined_workers += int(operation.thread.ident is not None)
             self._operation = None
             self._last_operation = {"operation_id": operation.operation_id, "sequence": operation.event.sequence,
@@ -776,6 +931,8 @@ class SupervisorHost:
                 "state_sha256": (operation.outcome or {}).get("facts", {}).get("source", {}).get("state_sha256"),
                 "result_ref": (self.host.engine.state.last_result or {}).get("result_ref")}
             self._last_operation["worker_joined"] = not operation.thread.is_alive()
+            if self._last_operation["status"] == "PROGRESS_BLOCKED":
+                self._progress_block = operation.outcome["error"]
             if operation.event.kind == "OWNER":
                 # Retain only the most recent actual response and known fields.
                 # Facts are supplied by the enclosing live snapshot; copying
@@ -802,9 +959,11 @@ class SupervisorHost:
             facts, _ = self.host._delegation_facts()
             if not self._failure:
                 try:
+                    self._mobile_boundary("joined", self.host.engine.state, operation.outcome or {},
+                                          operation.before_node, self.host.allow_owner_events)
                     with self.host._managed_operation(self):
                         self.host.process_windows()
-                    self._handoff()
+                    self._check_stage_handoff()
                     facts, _ = self.host._delegation_facts()
                 except Exception as exc:
                     self._failure = 'Joined Stage/window boundary failed; no next dispatch: ' + str(exc)
@@ -823,11 +982,16 @@ class SupervisorHost:
                     (self._renewal_requested or self.host.engine.resource_renewal_due() or
                      self._renewal_every and self._joined_workers % self._renewal_every == 0)):
                 try:
-                    self._renew_at_boundary()
+                    self._renew_at_boundary(automatic=not (self._renewal_requested or self._renewal_every))
                 except Exception as exc:
                     self._failure = "Joined-boundary renewal failed; no new dispatch: " + str(exc)
                     self._phase = "STOPPED"
             self._queue_automatic()
+            if self._failure and not preexisting_failure:
+                self._mobile_boundary("failed", self.host.engine.state, operation.operation_id)
+            elif not self._failure and facts["persistence"]["verification"] == "VERIFIED":
+                self._mobile_boundary("delegation", facts["status"], operation.before_delegation,
+                                      facts["request_id"], self.host.engine.state)
             self._condition.notify_all()
 
     def _run_loop(self) -> None:
@@ -857,10 +1021,17 @@ class SupervisorHost:
                     if self._operation:
                         continue  # Latched stop/expiry stays queued in Host until join.
                     with self._condition:
+                        delegation = self.host._delegation
+                        before_status = delegation["status"]
                         with self.host._managed_operation(self):
                             self.host.process_windows()
-                        self._handoff()
-                        self._phase = 'STOPPED' if self.host.stop_requested or self.host._delegation['status'] != 'PENDING' else 'WAITING'
+                        self._check_stage_handoff()
+                        if not self._failure:
+                            # The window/handoff path already saved any new stop receipt.
+                            self._mobile_boundary("delegation", delegation["status"], before_status,
+                                                  delegation["request"]["request_id"], self.host.engine.state)
+                        self._phase = ('STOPPED' if self._failure or self.host.stop_requested
+                                       or self.host._delegation['status'] != 'PENDING' else 'WAITING')
                         self._update_cursor += 1
                         self._queue_automatic()
                         self._condition.notify_all()
@@ -871,6 +1042,8 @@ class SupervisorHost:
                         self._history.append({"sequence": event.sequence, "status": "NOT_DISPATCHED_CLOSE"})
                         continue
                     operation = self._operation = _Operation(event)
+                    operation.before_node = self.host.engine.state.current_node
+                    operation.before_delegation = self.host._delegation["status"]
                     operation.thread = Thread(target=self._work, args=(operation,),
                                               name=f"loommode-worker-{operation.operation_id}")
                     operation.thread.start()
@@ -906,6 +1079,7 @@ class SupervisorHost:
             raise WorkflowError("close wait must be an explicit boolean")
         with self._condition:
             self._closing = True  # Fence before any join or callback.
+            self._mobile_boundary("close")
             self.host.windows.close()
             if self._phase != "CLOSED":
                 self._phase = "DRAINING" if self._operation is not None else "CLOSED" if self._thread is None else "STOPPING"

@@ -10,9 +10,9 @@ from pathlib import Path
 from .errors import WorkflowError
 from .state import identity, unique_json_object
 
-SCOPES = {"TASK", "SERIES", "STAGE", "MAJOR_PHASE", "EXPLICIT_BOUNDED_SCOPE"}
+SCOPES = {"TASK", "SERIES", "STAGE", "MAJOR_PHASE", "EXPLICIT_BOUNDED_SCOPE", "OBJECTIVE"}
 ALIASES = {"current_task": "TASK", "current_series": "SERIES", "current_stage": "STAGE",
-           "major_phase": "MAJOR_PHASE", "explicit_bounded_scope": "EXPLICIT_BOUNDED_SCOPE"}
+           "major_phase": "MAJOR_PHASE", "explicit_bounded_scope": "EXPLICIT_BOUNDED_SCOPE", "objective": "OBJECTIVE"}
 DISPOSITIONS = {"MUST_FIX_BEFORE_STAGE_CLOSE", "RESIDUAL_ACCEPTED", "PROMOTE_TO_MAJOR_PHASE",
                 "OWNER_OR_FUTURE_CYCLE_DECISION"}
 
@@ -64,6 +64,17 @@ class ScopeGrant:
             raise WorkflowError("broader scope requires explicit structured Owner grant") from exc
         keys = {"origin", "scope", "scope_id", "project", "workspace", "major_phase",
                 "stage_ids", "series_ids", "task_ids", "relationships"}
+        if isinstance(value, dict) and value.get("scope") == "OBJECTIVE":
+            details = {"goal", "acceptance", "exclusions"}
+            if "development_paths" in value:
+                from loommode.tools.development import DevelopmentScope
+                DevelopmentScope.parse(value["development_paths"])
+                details.add("development_paths")
+            if (set(value) != keys | details or value.get("origin") != "OWNER_OBJECTIVE_GRANT"
+                    or any(not isinstance(value[key], str) or not value[key].strip() for key in ("goal", "acceptance", "exclusions"))):
+                raise WorkflowError("objective requires an explicit Owner goal, acceptance and exclusions")
+            value = {key: value[key] for key in keys}
+            value["origin"] = "OWNER_SCOPE_GRANT"
         if not isinstance(value, dict) or set(value) != keys or value["origin"] != "OWNER_SCOPE_GRANT":
             raise WorkflowError("explicit Owner grant representation required")
         for key in ("stage_ids", "series_ids", "task_ids"):
@@ -84,8 +95,10 @@ class ScopeGrant:
             raise WorkflowError("grant requires canonical scope")
         for value in (self.scope_id, self.project, self.major_phase, *self.stage_ids, *self.series_ids, *self.task_ids):
             identity(value)
-        if not self.stage_ids or not Path(self.workspace).is_absolute():
+        if not Path(self.workspace).is_absolute() or (not self.stage_ids and self.scope != "OBJECTIVE"):
             raise WorkflowError("grant requires workspace and finite Stage membership")
+        if self.scope == "OBJECTIVE" and (self.stage_ids or self.series_ids or self.task_ids or self.relationships):
+            raise WorkflowError("objective grants do not predeclare plan members")
         for stage in self.stage_ids:
             cycle, phase, _ = stage_tuple(stage)
             if self.major_phase != f"{cycle}-{phase}":
@@ -113,10 +126,16 @@ class ScopeGrant:
             if not re.search(r'-[RF][0-9]+$', child) or original_task_id(child) != original_task_id(parent):
                 raise WorkflowError('derived Task relationship must retain the original Task stem')
 
+    def covers_stage(self, stage):
+        if self.scope != "OBJECTIVE":
+            return stage in self.stage_ids
+        cycle, phase, _ = stage_tuple(stage)
+        return self.major_phase == f"{cycle}-{phase}"
+
     def contains(self, task, *, stage=None, relationship_check=True):
         identity(task)
         stages = (stage,) if stage else self.stage_ids
-        if any(s not in self.stage_ids for s in stages):
+        if any(not self.covers_stage(s) for s in stages):
             return False
         if not any(re.fullmatch(re.escape(s) + r'-[A-Za-z]+[0-9]+(?:-[RF][0-9]+)?', task) for s in stages):
             return False
@@ -126,7 +145,7 @@ class ScopeGrant:
             # Parent membership permits adaptive decomposition, not a fixed queue.
             permitted = any(re.fullmatch(re.escape(series) + r"[0-9]+(?:-[RF][0-9]+)?", task) for series in self.series_ids)
         else:
-            permitted = self.scope in {"STAGE", "MAJOR_PHASE"}
+            permitted = self.scope in {"STAGE", "MAJOR_PHASE", "OBJECTIVE"}
         if relationship_check and re.search(r"-[RF][0-9]+$", task):
             permitted = permitted and task in dict(self.relationships)
         return bool(permitted)
@@ -166,11 +185,12 @@ def validate_triage(triage, issues):
     return [row for row in triage if row['disposition'] == 'MUST_FIX_BEFORE_STAGE_CLOSE' and issues[row['issue_id']]['status'] != 'RESOLVED']
 
 
-def render_knowledge(knowledge, state, read):
+def render_knowledge(knowledge, state, read, *, derive_identity=False):
     if not isinstance(knowledge['goal'], str) or not knowledge['goal'].strip():
         raise WorkflowError("nonempty Stage Knowledge goal required")
     for key in ('approved_plan_summary', 'outcomes', 'acceptance_distinctions'):
-        if not isinstance(knowledge[key], str) or len(knowledge[key].strip()) < 12:
+        minimum = 1 if derive_identity else 12
+        if not isinstance(knowledge[key], str) or len(knowledge[key].strip()) < minimum:
             raise WorkflowError("substantive readable Stage Knowledge required")
     if knowledge['stage_id'] != state.stage_id or knowledge['plan_ref'] != state.stage_plan_ref or knowledge['acceptance_ref'] != state.stage_acceptance_ref:
         raise WorkflowError("Knowledge goal/plan/acceptance provenance mismatch")
@@ -182,15 +202,26 @@ def render_knowledge(knowledge, state, read):
         raise WorkflowError("Knowledge omits actual Task chain")
     known = {ref for refs in state.artifact_refs.values() for ref in refs} | {state.stage_input_ref}
     refs = [knowledge['plan_ref'], knowledge['acceptance_ref'], *knowledge['evidence_refs']]
-    if not knowledge['evidence_refs'] or not knowledge['residuals']:
-        raise WorkflowError("Knowledge requires explicit residual assessment and evidence")
+    if not knowledge['evidence_refs']:
+        raise WorkflowError("Knowledge requires verified evidence")
     lines = [f'# {state.stage_id} — Stage Knowledge', '', 'Machine accepted; Owner acceptance is false unless separately recorded.', '',
              '## Goal and approved plan', '', knowledge['goal'], '', knowledge['approved_plan_summary'], '',
              f"Plan: {knowledge['plan_ref']}", '', '## Actual Task / Series / checkpoint chain', '']
     for item in chain:
+        if derive_identity:
+            match = re.fullmatch(r'(.+-[A-Za-z]+)[0-9]+(?:-[RF][0-9]+)?', item['task_id'])
+            if not match:
+                raise WorkflowError("invalid registered Task identity")
+            checkpoint = state.task_checkpoint_refs.get(item['task_id'])
+            recorded = {'series_id': match[1], 'checkpoint_ref': checkpoint,
+                        'disposition': 'ACCEPTED' if checkpoint else 'NOT_ACCEPTED'}
+            if any(item[key] is not None and item[key] != value for key, value in recorded.items()):
+                raise WorkflowError("Knowledge contradicts recorded Task identity")
+            item = {**item, **recorded}
         if not re.fullmatch(re.escape(state.stage_id) + r'-[A-Za-z]+', item['series_id']):
             raise WorkflowError('Knowledge Series is not an actual parent within this fixed Stage')
-        if item['checkpoint_ref'] != state.task_checkpoint_refs.get(item['task_id']) or not re.fullmatch(re.escape(item['series_id']) + r'[0-9]+(?:-[RF][0-9]+)?', item['task_id']) or any(len(item[k].strip()) < 8 for k in ('reason', 'outcome', 'repairs_followups')):
+        if item['checkpoint_ref'] != state.task_checkpoint_refs.get(item['task_id']) or not re.fullmatch(re.escape(item['series_id']) + r'[0-9]+(?:-[RF][0-9]+)?', item['task_id']) or any(len(item[k].strip()) < (1 if derive_identity else 8)
+               for k in ('reason', 'outcome', 'repairs_followups')):
             raise WorkflowError("Knowledge lacks reasons/outcomes/Repairs/checkpoints")
         if item['disposition'] != ('ACCEPTED' if item['checkpoint_ref'] else 'NOT_ACCEPTED') or not item['evidence_refs']:
             raise WorkflowError('Knowledge Task acceptance distinction contradicts actual checkpoint evidence')
@@ -213,7 +244,8 @@ def render_knowledge(knowledge, state, read):
         lines += [f"- {row['issue_id']} — {issue['status']}, revision {issue['revision']}: {row['disposition']}. {row['reason']}",
                   f"  Summary: {issue['summary']} Origin: {issue['origin_ref']}",
                   f"  Evidence: {', '.join(issue['evidence_refs'])}; relationship: {issue['relationship'] or 'none declared'}"]
+    residual_lines = [f'- {item}' for item in knowledge['residuals']] or ['No additional residuals reported.']
     lines += ['', '## Outcomes and acceptance', '', knowledge['outcomes'], '', knowledge['acceptance_distinctions'], '',
-              f"Acceptance: {knowledge['acceptance_ref']}", '', '## Residuals', '', *[f'- {v}' for v in knowledge['residuals']], '',
+              f"Acceptance: {knowledge['acceptance_ref']}", '', '## Residuals', '', *residual_lines, '',
               '## Verified Layer 1 evidence', '', *[f'- {ref}' for ref in dict.fromkeys(refs)], '']
     return '\n'.join(lines)

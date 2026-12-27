@@ -39,6 +39,8 @@ class SoftWindows:
         node = Node(state.current_node)
         if node not in WINDOW_NODES or self.host.stop_requested:
             return
+        if not engine.soft_window_enabled(node):
+            raise WorkflowError('disabled soft window cannot arm a timer')
         guard = getattr(self.host, '_assert_input_effects_known', None)
         if guard:
             guard()

@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any, Callable
 from loommode.codex.adapter import ThinCodexAdapter
 from loommode.codex.context import ContextPurpose, ResourceState
+from loommode.codex.errors import LoomModeError
 from loommode.roles.contracts import empty_result, parse_result, result_schema, validate, INTENT_SCHEMA
 from loommode.roles.prompts import build_prompt
-from loommode.tools.filesystem import BoundedFileSystem
 from loommode.roles.runtime import Invocation, ModelProfiles, run_handoff
 from loommode.roles.api_review import API_FRESH_REVIEW, API_FRESH_CORRECTION
 from loommode.tools.runtime import ToolPolicy, ToolProfile, ToolPhase
@@ -26,12 +26,14 @@ class ExecutorRuntime:
                  implementation_config: ImplementationConfig | None = None,
                  implementation_config_provider: Callable[[str], ImplementationConfig] | None = None,
                  managed_host_preflight: Any = None,
-                 objective_review_materials: Callable | None = None, model_router=None) -> None:
+                 objective_review_materials: Callable | None = None, model_router=None,
+                 retire_developer_after_task: bool = False) -> None:
         if stage_policy.profile != ToolProfile.BOUNDED_DEVELOPMENT:
             raise WorkflowError("Executor stage policy requires bounded development")
         self.objective_review_materials = objective_review_materials
         self.adapter, self.stage_policy, self.task_policies, self.profiles = adapter, stage_policy, task_policies, profiles
         self.main_context: str | None = None
+        self.retire_developer_after_task = retire_developer_after_task
         self.native_admission = None
         self.policy_provider = task_policy_provider
         self.latest_review: str | None = None
@@ -74,26 +76,69 @@ class ExecutorRuntime:
             'stage_id': state['stage_id'], 'task_id': task_id,
             'source': 'CURRENT_HOST_CONFIGURATION_NOT_EXECUTION_OR_AUTHORIZATION',
             'backend': config.backend,
+            **({'agent_runtime': self.adapter.runtime_backend, 'model_provider': 'deepseek'}
+               if getattr(self.adapter, 'runtime_backend', None) == 'deepseek_chat' else {}),
             'development_mode': ('native workspace-write' if native else
-                                 'managed CLI' if config.backend == MANAGED_CODEX_CLI else 'legacy bounded Host tools'),
+                                 'managed CLI' if config.backend == MANAGED_CODEX_CLI else 'bounded Host tools'),
             'workspace': str(policy.workspace.resolve(strict=True)),
             'readable_paths': list(policy.readable_paths), 'writable_paths': list(policy.writable_paths),
             'fixed_tests': [{**asdict(spec), 'argv': list(spec.argv)} for spec in policy.test_specs],
             'stageable': list(policy.stageable_paths), 'commit_messages': list(policy.commit_messages),
             'allow_no_dev_change': policy.allow_no_dev_change,
             'normal_supply_authority_ref': policy.normal_supply_authority_ref,
+            **({'max_edit_target_bytes': policy.max_edit_target_bytes}
+                if policy.max_edit_target_bytes != 128_000 else {}),
             'native_shell_available_for_implementation': native,
-            'new_file_inspection': ('Native shell may inspect authorized newly created files only if the frozen Final permits it. '
+            'new_file_inspection': ('List and read authorized files as they appear, including new files.' if policy.development else
+                'Native shell may inspect authorized newly created files only if the frozen Final permits it. '
                 'Host read-tool enum is fixed at context creation; refreshed listing does not update that enum.' if native else
-                'Host read-tool enum contains files present at context creation; do not assume a missing target can be created/read by a tool.'),
+                'Host read tools list configured files present at context creation. Use loommode_replace_file for one exact text replacement in an existing authorized file; it does not create files.'),
             'limits': 'Capabilities do not override Intent, Final, Writer or ToolPolicy. Roles are read-only; their shell prohibition '
                 'does not define Executor capability. Constraint/Discussant must resolve incompatible tool restrictions before Final; '
                 'Executor must stop on a frozen Final conflict. Use original Host fixed tests; shell checks never replace them. '
                 'No model Git/commit/push/release permission.'}
+        if policy.development is not None:
+            value['directory_scope'] = asdict(policy.development)
+            value['creation'] = 'loommode_create_file accepts UTF-8 file content and creates missing parent directories'
+            value['test_execution'] = 'isolated Python unittest discovery over a read-only authorized snapshot'
+        if native and getattr(getattr(self.adapter, 'config', None), 'native_host_edits', False):
+            value['host_exact_edit_available_for_implementation'] = bool(
+                policy.writable_paths and policy.required_test_ids != ())
+            value['limits'] += (' The configured native shell can be unavailable at execution. Where the frozen '
+                                'Task allows the operation, the Host offers an exact replacement for existing '
+                                'approved files and the fixed tests. Check actual effects before trying another tool.')
+        if policy.required_test_ids is not None:
+            value['required_test_ids'] = list(policy.required_test_ids)
+            value['required_final_line'] = 'Required-Test-IDs: ' + json.dumps(value['required_test_ids'])
+            if not policy.required_test_ids:
+                value['development_mode'] = 'read-only no-change Task'
+                value['native_shell_available_for_implementation'] = False
         previous = self._capability_snapshots.setdefault(task_id, copy.deepcopy(value))
         if previous != value:
             raise WorkflowError('Host Executor capabilities changed after Constraint input')
         return copy.deepcopy(value)
+
+    def final_test_conflict(self, task_id, content):
+        expected = self._task_policy(task_id).required_test_ids
+        if expected is None:
+            return None
+        lines = [line.partition(':')[2].strip() for line in content.splitlines()
+                 if line.lstrip().startswith('Required-Test-IDs:')]
+        try:
+            actual = json.loads(lines[0]) if len(lines) == 1 else None
+        except ValueError:
+            actual = None
+        if actual != list(expected):
+            return (f'Frozen Final requires exactly one Required-Test-IDs line for {task_id}; '
+                    f'expected {json.dumps(expected)}, actual {json.dumps(actual)}. '
+                    'Correct the Final candidate against the pinned Host Task policy before implementation.')
+        return None
+
+    def explicit_report_tests_passed(self, state, saved):
+        if saved is None:
+            return False
+        self.verify_native_test_evidence(state, state['executor_context_ref'], saved)
+        return self.adapter.task_proof(state['executor_context_ref']).explicit_tests_passed(saved)
 
     def _capture_execution_evidence(self, state, context_ref, policy_json, prompt, receipt):
         request = self.task_requests[state['task_id']]
@@ -290,6 +335,11 @@ class ExecutorRuntime:
         for key in tuple(self.report_profiles):
             if key[0] == task_id:
                 del self.report_profiles[key]
+        if self.retire_developer_after_task and self.main_context:
+            # Dynamic tool declarations are fixed at thread start. The next
+            # Task may have a different TestSpec or readable-file set.
+            self._release(self.main_context, "DURABLE_TASK_CHECKPOINT_SETTLED_DEVELOPER")
+            self.main_context = None
 
     def renew_contexts(self) -> dict[str, Any]:
         # Current Task-start evidence must survive until checkpoint settlement.
@@ -305,9 +355,11 @@ class ExecutorRuntime:
         return bool(self.task_start_contexts or self.latest_review or self._replaced_developers)
 
     def review_context_conversion_available(self, review_ref: str | None) -> bool:
-        return bool(review_ref) and not (self.model_router and self.model_router.driver.owns(review_ref))
+        return not self.stage_policy.development and bool(review_ref) and not (self.model_router and self.model_router.driver.owns(review_ref))
 
     def transfer_review_for_repair(self, task_id: str, review_ref: str) -> None:
+        if self.stage_policy.development:
+            raise WorkflowError('directory review stays read-only; the current developer consumes its findings')
         if self.model_router and self.model_router.driver.owns(review_ref):
             raise WorkflowError('stateless API review cannot become a native development context; use original developer and findings')
         request = self.task_requests.get(task_id)
@@ -349,6 +401,28 @@ class ExecutorRuntime:
         if not isinstance(policy, ToolPolicy) or any(not m.startswith(f"[{task_id}]") for m in policy.commit_messages):
             raise WorkflowError("task commit policy must name its exact Task ID")
         return policy
+
+    def bind_objective_task(self, task_id, scope):
+        from loommode.tools.runtime import normalize_relative
+        try:
+            development = self.stage_policy.development
+            if development is not None:
+                paths, development = development.narrow(scope, self.stage_policy.writable_paths)
+            else:
+                paths = tuple(normalize_relative(path) for path in scope)
+                if list(paths) != scope or len(set(paths)) != len(paths) or not set(paths) <= set(self.stage_policy.writable_paths):
+                    raise WorkflowError('Task paths exceed the original objective tool envelope')
+            message = (f'[{task_id}] Accepted task checkpoint',)
+            stage = replace(self.stage_policy, commit_messages=message)
+            policy = replace(stage, writable_paths=paths, stageable_paths=paths, allow_no_dev_change=True,
+                             development=development,
+                             required_test_ids=tuple(test.test_id for test in stage.test_specs))
+            policy.preflight(bound=stage, check_tests=False)
+        except (LoomModeError, ValueError) as error:
+            from .errors import ScopeRejected
+            raise ScopeRejected('invalid objective Task scope: ' + str(error)) from error
+        self.stage_policy = stage
+        self.task_policies[task_id] = policy
 
     def _implementation_request(self, state: dict[str, Any], materials: dict[str, str],
                                 policy: ToolPolicy, binding: dict[str, Any]) -> ImplementationRequest:
@@ -405,10 +479,17 @@ class ExecutorRuntime:
         if node not in TABLE or TABLE[node][0] != Role.EXECUTOR:
             raise WorkflowError('Executor is not authorized for this activity')
         fresh = node in FRESH_NODES
-        policy = replace(self.stage_policy, profile=ToolProfile.READ_ONLY_REVIEW,
-                         normal_supply_authority_ref=None) if fresh else self._task_policy(state.get('task_id'))
+        review_tests = self.stage_policy.test_specs
+        check_review_tests = self.stage_policy.preflight_test_commands
+        if node == Node.INDEPENDENT_REVIEW:
+            scoped = self._task_policy(state.get('task_id'))
+            if scoped.required_test_ids is not None:
+                review_tests = scoped.test_specs
+                check_review_tests = True
+        policy = self.stage_policy.read_only(tests=review_tests,
+                    preflight_test_commands=check_review_tests) if fresh else self._task_policy(state.get('task_id'))
         policy.preflight(bound=None if fresh else self.stage_policy, check_tests=node != Node.EXECUTOR_LOCAL_COMMIT)
-        native_commit = getattr(self.adapter, 'native_workspace_development', False) and node == Node.EXECUTOR_LOCAL_COMMIT
+        host_commit = self._uses_host_checkpoint() and node == Node.EXECUTOR_LOCAL_COMMIT
         binding = None
         request = None
         if node == Node.EXECUTOR_IMPLEMENT:
@@ -416,17 +497,21 @@ class ExecutorRuntime:
             if any(not ref or ref not in materials or not isinstance(materials[ref], str) or not materials[ref].strip()
                    for ref in (intent_ref, final_ref)):
                 raise WorkflowError('explicit original Intent and final execution input required before dispatch')
+            if problem := self.final_test_conflict(state['task_id'], materials[final_ref]):
+                raise WorkflowError(problem)
             try:
                 intent = json.loads(materials[intent_ref])
             except ValueError as exc:
                 raise WorkflowError('original Intent must be valid structured input') from exc
             validate(intent, INTENT_SCHEMA)
-            if intent['task_id'] != state['task_id'] or not set(policy.writable_paths).issubset(intent['scope']):
+            if intent['task_id'] != state['task_id'] or not set(policy.write_scope()).issubset(intent['scope']):
                 raise WorkflowError('Task policy differs from actual original Intent scope')
             binding = {'project': state['project'], 'stage_id': state['stage_id'], 'task_id': state['task_id'],
                        'intent_ref': intent_ref, 'final_ref': final_ref, 'scope': intent['scope']}
             request = self._implementation_request(state, materials, policy, binding)
             if request.config.backend == MANAGED_CODEX_CLI:
+                if policy.required_test_ids is not None:
+                    raise WorkflowError('explicit Final test selection requires the Codex App Server Host proof')
                 if self.native_admission is not None:
                     raise WorkflowError('native admission does not authorize managed implementation')
                 if override:
@@ -444,7 +529,7 @@ class ExecutorRuntime:
             # Pin defaults while preserving explicit overrides for one invocation.
             model, effort = ModelProfiles({node.value: base_profile}, self.profiles.verified).resolve(node, override)
         else:
-            model, effort = (None, None) if native_commit else self.profiles.resolve(node, override)
+            model, effort = (None, None) if host_commit else self.profiles.resolve(node, override)
         if node == Node.EXECUTOR_LOCAL_COMMIT and not self.main_context:
             raise WorkflowError('checkpoint requires actual current development context')
         check = getattr(self.adapter, 'preflight_context', None)
@@ -457,6 +542,10 @@ class ExecutorRuntime:
         elif policy.normal_supply_authority_ref:
             raise WorkflowError('entry cannot verify or support authorized normal supply')
         return policy, model, effort, binding, request, base_profile
+
+    def _uses_host_checkpoint(self):
+        return getattr(self.adapter, 'host_owned_checkpoint',
+                       getattr(self.adapter, 'native_workspace_development', False))
 
     def invoke(self, node: Node, state: dict[str, Any], materials: dict[str, str],
                override: dict[str, Any] | None = None) -> Invocation:
@@ -522,7 +611,7 @@ class ExecutorRuntime:
             result = empty_result(checkpoint['disposition'], "Host verified accepted managed Task checkpoint")
             return Invocation(result, self.main_context, checkpoint['receipt'],
                 {"origin": "HOST_CHECKPOINT", "backend": MANAGED_CODEX_CLI, "model": None}, checkpoint['no_commit_evidence'])
-        if native and node == Node.EXECUTOR_LOCAL_COMMIT:
+        if self._uses_host_checkpoint() and node == Node.EXECUTOR_LOCAL_COMMIT:
             policy = self._task_policy(state["task_id"])
             if not self.main_context or len(policy.commit_messages) != 1:
                 raise WorkflowError("Host commit requires one explicit Task message and context")
@@ -580,6 +669,9 @@ class ExecutorRuntime:
             if node == Node.EXECUTOR_IMPLEMENT:
                 policy_json = json.dumps({**self.execution_capabilities(state), 'binding': binding}, ensure_ascii=False)
                 materials = {**materials, 'HOST_EXECUTOR_POLICY': policy_json}
+                if policy.required_test_ids == ():
+                    instructions = ("Inspect the approved Task in read-only mode and publish its Execution Report. "
+                                    "This Task requires a verified unchanged workspace and has no fixed tests.")
         admission_ticket = None
         if node == Node.EXECUTOR_IMPLEMENT and self.native_admission is not None:
             try:
@@ -588,11 +680,16 @@ class ExecutorRuntime:
             except BaseException:
                 self.suspend()
                 raise
+        if node == Node.INDEPENDENT_REVIEW and self.stage_policy.development is not None and self.main_context:
+            proof = self.adapter.task_proof(self.main_context)
+            materials = {**materials, 'HOST_PROJECT_CHANGES': json.dumps(
+                proof.runtime.project_review_facts(), ensure_ascii=False)}
+        schema = result_schema(node, state)
         prompt = build_prompt(role_text=instructions, activity=node.value, state=state, materials=materials,
-                              allowed_schema=result_schema(node), profile=(model, effort),
-                              native_implementation_policy=(policy if native and node == Node.EXECUTOR_IMPLEMENT
+                              allowed_schema=schema, profile=(model, effort),
+                              native_implementation_policy=(policy if native and policy.required_test_ids != () and node == Node.EXECUTOR_IMPLEMENT
                                   and profile == policy.profile == ToolProfile.BOUNDED_DEVELOPMENT else None),
-                              current_presence=(BoundedFileSystem(policy.workspace, readable=policy.readable_paths, writable=()).list_allowed()["files"]
+                              current_presence=(policy.filesystem().list_allowed()["files"]
                                   if profile == ToolProfile.READ_ONLY_REVIEW else None))
         captured_receipts = []
         try:
@@ -607,7 +704,7 @@ class ExecutorRuntime:
                 self._native_test_receipts.pop(state['task_id'], None)
             reply = run_handoff(self.adapter, node=node, state=state, thread_id=thread_id,
                 prompt=prompt, model=model, reasoning_effort=effort,
-                tool_profile=profile, output_schema=result_schema(node), receipt_observer=captured_receipts.append,
+                tool_profile=profile, output_schema=schema, receipt_observer=captured_receipts.append,
                 **admission_kwargs)
         except WorkflowError as problem:
             if node == Node.EXECUTOR_IMPLEMENT:

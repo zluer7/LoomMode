@@ -242,8 +242,9 @@ def handle(request: dict[str, Any]) -> None:
         send({"id": request["id"], "error": {"code": -32601, "message": "unknown method"}})
 
 
-for line in sys.stdin:
-    if not line.strip():
-        continue
-    message = json.loads(line)
-    handle(message)
+if __name__ == "__main__":
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        message = json.loads(line)
+        handle(message)

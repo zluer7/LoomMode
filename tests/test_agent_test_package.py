@@ -58,6 +58,20 @@ class AgentTestPackageTests(unittest.TestCase):
         with self.assertRaises(WorkflowError):prepare(path,fixture.root/'drift denied')
         self.assertFalse((fixture.root/'drift denied').exists())
 
+    def test_A3_setup_accepts_empty_and_partial_limits_without_inventing_bounds(self):
+        for limits in ({}, {"max_run_turns": 2}):
+            with self.subTest(limits=limits):
+                fixture, request, path = self.setup_request()
+                resource = Path(request['resource_authorization']['path'])
+                original = json.loads(resource.read_text(encoding='utf-8'))
+                original['limits'] = limits
+                resource.write_text(json.dumps(original), encoding='utf-8')
+                request['resource_authorization']['sha256'] = hashlib.sha256(resource.read_bytes()).hexdigest()
+                path.write_text(json.dumps(request), encoding='utf-8')
+                target = fixture.root / 'A3 generated inputs'
+                prepare(path, target)
+                self.assertEqual(json.loads((target / 'caller-input.json').read_text())['approved_limits'], limits)
+
     def test_setup_original_request_namespace_is_checked_before_resolve(self):
         from tests.test_bootstrap_namespace import junction
         import os
@@ -70,13 +84,22 @@ class AgentTestPackageTests(unittest.TestCase):
         finally:
             os.rmdir(link) if os.name=='nt' else link.unlink()
 
-    def caller_scene(self):
+    def caller_scene(self, limits=None):
         from tests.test_native_executor_admission import NativeExecutorAdmissionTests
         fixture=NativeExecutorAdmissionTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         self.addCleanup(fixture.tearDown)
         scene=fixture.scene
+        if limits is not None:
+            from loommode.host.bootstrap import CallerVerification
+            resource = json.loads(fixture.sources['approved-resources'])
+            fixture.source_put('approved-resources', {**resource, 'limits': limits})
+            request = json.loads(fixture.sources['caller-input'])
+            fixture.source_put('caller-input', {**request, 'approved_limits': limits})
+            scene.engine.authority.update(fixture.sources)
+            verification = CallerVerification(fixture.config, scene.engine.authority, scene.executor.task_policies)
+            scene.engine.caller_verification = scene.engine.roles.caller_verification = verification
         lease=WorkspaceLease(scene.repo)
         self.assertTrue(lease.acquire())
         lease.owner=scene.engine
@@ -104,6 +127,14 @@ class AgentTestPackageTests(unittest.TestCase):
         expected=rows[1]['expected']
         with self.assertRaises(WorkflowError):caller.seal_native(expected)
         self.assertEqual([r['kind'] for r in caller.events()],['reserve','seal','claim'])
+
+    def test_A3_actual_one_task_caller_can_dispatch_with_empty_limits(self):
+        fixture, caller, _ = self.caller_scene(limits={})
+        fixture.dispatch()
+        self.assertEqual([row['kind'] for row in caller.events()], ['reserve', 'seal', 'claim'])
+        self.assertEqual(caller.resource['limits'], {})
+        self.assertEqual(len(fixture.executor_calls()), 1)
+        self.assertGreater(fixture.executor_calls()[0]['deadline_seconds'], 600)
 
     def test_missing_changed_accounting_and_exhausted_quota_do_not_refund_or_replay(self):
         fixture,caller,original=self.caller_scene()

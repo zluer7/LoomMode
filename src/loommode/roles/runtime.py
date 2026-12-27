@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, Protocol
 from loommode.codex.adapter import ThinCodexAdapter
 from loommode.codex.context import ContextPurpose, FreshnessState
 from loommode.tools.runtime import ToolPolicy, ToolProfile
@@ -11,11 +11,45 @@ from loommode.workflow.errors import WorkflowError
 from loommode.workflow.transitions import Node, Role, TABLE
 from .contracts import parse_result, result_schema, validate, OVERRIDE_SCHEMA
 from .prompts import build_prompt
-from loommode.tools.filesystem import BoundedFileSystem
 from .explanation import (OWNER_STATUS_EXPLANATION, explanation_prompt, explanation_schema,
                           parse_explanation, validate_explanation)
 from loommode.workflow.errors import OutputProblem
 from .api_review import ApiRolePrompt, API_ROLE_CORRECTION
+
+
+@dataclass(frozen=True)
+class RuntimeRequest:
+    node: Node
+    stage_id: str | None
+    task_id: str | None
+    role: str | None
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class RuntimeReply:
+    turn: Any
+    observation: dict[str, Any] | None
+    provider_evidence: dict[str, Any] | None = None
+
+
+class HandoffRuntime(Protocol):
+    def execute(self, request: RuntimeRequest, validator) -> RuntimeReply: ...
+
+
+class AdapterHandoffRuntime:
+    """Wrap an owned context transport while preserving the Host tool contract."""
+
+    def __init__(self, adapter):
+        self.adapter = adapter
+
+    def execute(self, request, validator):
+        args = request.arguments
+        if getattr(self.adapter, 'runtime_backend', None) == 'deepseek_chat':
+            args = {**args, 'request': request}
+        turn = self.adapter.run_turn(**args, result_validator=validator)
+        return RuntimeReply(turn, getattr(self.adapter, 'last_safe_observation', None),
+                            getattr(self.adapter, 'last_provider_evidence', None))
 
 
 def run_handoff(adapter, *, node, state, receipt_observer=None, **kwargs):
@@ -24,10 +58,16 @@ def run_handoff(adapter, *, node, state, receipt_observer=None, **kwargs):
     def read(raw):
         captured.append(raw)
         return parse_result(raw, node, state)
-    turn = adapter.run_turn(**kwargs, result_validator=read)
+    actor = TABLE.get(node)
+    request = RuntimeRequest(node, state.get('stage_id'), state.get('task_id'),
+                             actor[0].value if actor else None, kwargs)
+    reply = AdapterHandoffRuntime(adapter).execute(request, read)
+    turn = reply.turn
     from loommode.workflow.failure_evidence import safe_observation
     metadata = turn.as_dict()
-    observation=safe_observation(getattr(adapter,'last_safe_observation',None))
+    observation = safe_observation(reply.observation)
+    if turn.thread_id != kwargs['thread_id']:
+        raise WorkflowError('Runtime reply Context differs from the dispatched Context')
     if receipt_observer:
         receipt_observer(metadata)
     if (not turn.success and captured and turn.error
@@ -36,14 +76,19 @@ def run_handoff(adapter, *, node, state, receipt_observer=None, **kwargs):
         exc=OutputProblem('role result schema rejected', captured[-1], kwargs['thread_id'], metadata)
         exc.safe_observation=observation
         raise exc
-    if not turn.success or not isinstance(turn.structured_result, dict):
+    if not turn.success or turn.terminal_status != 'completed' or not isinstance(turn.structured_result, dict):
         exc=WorkflowError('role Adapter invocation failed')
         exc.safe_observation=observation
+        exc.context_ref = turn.thread_id
+        exc.turn_id = turn.turn_id
+        exc.tool_audit = metadata["tool_audit"]
         raise exc
     return Invocation(turn.structured_result, kwargs['thread_id'], metadata={
         'model': kwargs['model'], 'reasoning_effort': kwargs['reasoning_effort'],
         'turn_id': turn.turn_id, 'elapsed_ms': turn.elapsed_ms, 'safe_observation':observation,
-        'raw_output': captured[-1] if captured else None})
+        'raw_output': captured[-1] if captured else None,
+        'tool_audit': metadata["tool_audit"],
+        **({'provider_evidence': reply.provider_evidence} if reply.provider_evidence else {})})
 
 
 @dataclass(frozen=True)
@@ -95,13 +140,16 @@ def current_verified_profiles() -> ModelProfiles:
 
 class RoleRuntime:
     def __init__(self, adapter: ThinCodexAdapter, role_files: dict[Role, Path],
-                 tool_policy: ToolPolicy, profiles: ModelProfiles, stage_id: str, *, model_router=None) -> None:
+                 tool_policy: ToolPolicy, profiles: ModelProfiles, stage_id: str, *, model_router=None,
+                 fresh_sessions: bool = False) -> None:
         if tool_policy.profile != ToolProfile.READ_ONLY_REVIEW or tool_policy.writable_paths or tool_policy.stageable_paths or tool_policy.commit_messages:
             raise WorkflowError("intelligent roles must have no write or commit grants")
         if set(role_files) != {Role.PROMOTER, Role.CONSTRAINT, Role.DISCUSSANT, Role.DECISION}:
             raise WorkflowError("four explicit role files are required")
         self.adapter, self.role_files, self.policy, self.profiles = adapter, role_files, tool_policy, profiles
         self.stage_id = stage_id
+        self.stage_session_run_id: str | None = None
+        self.fresh_sessions = fresh_sessions
         self.contexts: dict[Role, str] = {}
         self.last_metadata: dict[str, Any] | None = None
         self._invocation_lock = Lock()
@@ -132,7 +180,7 @@ class RoleRuntime:
             raise WorkflowError('role definition/experience boundary missing')
         return prompt
 
-    def renew_contexts(self) -> dict[str, Any]:
+    def renew_contexts(self, *, reason: str = "QUIESCENT_ROLE_RENEWAL") -> dict[str, Any]:
         """Lazy rebuilding uses the next current-State/materials prompt, never a transcript."""
         with self._exclusive():
             release = getattr(self.adapter, "release_context", None)
@@ -141,9 +189,9 @@ class RoleRuntime:
             receipts = []
             for role, thread_id in tuple(self.contexts.items()):
                 if self.model_router and self.model_router.driver.owns(thread_id):
-                    receipts.append(self.model_router.driver.release(thread_id, 'QUIESCENT_ROLE_RENEWAL'))
+                    receipts.append(self.model_router.driver.release(thread_id, reason))
                 else:
-                    receipts.append(release(thread_id, reason="QUIESCENT_ROLE_RENEWAL"))
+                    receipts.append(release(thread_id, reason=reason))
                 del self.contexts[role]
             if self.explanation_context:
                 receipts.append(release(self.explanation_context, reason="QUIESCENT_DECISION_EXPLANATION_RENEWAL"))
@@ -152,21 +200,41 @@ class RoleRuntime:
                     "rehydration": "CURRENT_AUTHORITY_STATE_TASK_SERIES_AND_REFERENCES"}
 
     def _context(self, role: Role, model: str, effort: str) -> str:
-        if role not in self.contexts:
-            context = self.adapter.start_context(workspace=self.policy.workspace, model=model, reasoning_effort=effort,
-                                                 purpose=ContextPurpose.READ_ONLY_ROLE, tool_policy=self.policy,
-                                                 activity_metadata={"stage": self.stage_id, "role": role.value})
-            self.contexts[role] = context.thread_id
-        else:
-            record = self.adapter.registry.get(self.contexts[role])
+        thread_id = self.contexts.get(role)
+        binding = {"stage": self.stage_id, "role": role.value}
+        if self.stage_session_run_id:
+            binding["stage_session_run_id"] = self.stage_session_run_id
+        replacement = None
+        if thread_id:
+            record = self.adapter.registry.get(thread_id)
             metadata = record.activity_metadata or {}
             if (record.purpose != ContextPurpose.READ_ONLY_ROLE or record.freshness != FreshnessState.READ_ONLY_ROLE
                     or record.tool_profile != ToolProfile.READ_ONLY_REVIEW.value
                     or Path(record.workspace).resolve() != self.policy.workspace.resolve()
-                    or metadata.get("stage") != self.stage_id or metadata.get("role") != role.value):
+                    or any(metadata.get(key) != value for key, value in binding.items())):
                 raise WorkflowError("cached role Context identity/purpose/profile mismatch")
-            self.adapter.resume_context(thread_id=self.contexts[role], workspace=self.policy.workspace,
-                                        tool_profile=ToolProfile.READ_ONLY_REVIEW)
+            if self.fresh_sessions:
+                replacement = "EXPLICIT_FRESH_ROLE_ACTIVITY"
+            elif self.stage_session_run_id:
+                if not self.adapter.prepare_stage_session(thread_id, policy=self.policy, model=model):
+                    replacement = "STAGE_SESSION_NOT_REUSABLE_BEFORE_DISPATCH"
+            else:
+                self.adapter.resume_context(thread_id=thread_id, workspace=self.policy.workspace,
+                                            tool_profile=ToolProfile.READ_ONLY_REVIEW)
+            if replacement:
+                self.adapter.release_context(thread_id, reason=replacement)
+                del self.contexts[role]
+                thread_id = None
+        if thread_id is None:
+            if replacement:
+                binding["session_replacement"] = replacement
+            context = self.adapter.start_context(workspace=self.policy.workspace, model=model, reasoning_effort=effort,
+                                                 purpose=ContextPurpose.READ_ONLY_ROLE, tool_policy=self.policy,
+                                                 activity_metadata=binding)
+            if self.stage_session_run_id and context.model != model:
+                self.adapter.release_context(context.thread_id, reason="STAGE_SESSION_MODEL_MISMATCH")
+                raise WorkflowError("Codex created the role context with a different model")
+            self.contexts[role] = context.thread_id
         return self.contexts[role]
 
     def _explanation_context(self, model: str, effort: str) -> str:
@@ -189,6 +257,14 @@ class RoleRuntime:
             self.adapter.resume_context(thread_id=self.explanation_context, workspace=self.policy.workspace,
                                         tool_profile=ToolProfile.READ_ONLY_REVIEW)
         return self.explanation_context
+
+    def active_role_for(self, node: Node, thread_id: str) -> str | None:
+        if node == Node.ROLE_MEMORY_CONSOLIDATION:
+            return next((role.value for role, ref in self.contexts.items() if ref == thread_id), None)
+        actor = TABLE.get(node)
+        if actor and self.contexts.get(actor[0]) == thread_id:
+            return actor[0].value
+        return None
 
     def invoke(self, role: Role, node: Node, state: dict[str, Any], materials: dict[str, str],
                override: dict[str, Any] | None = None) -> Invocation:
@@ -264,7 +340,12 @@ class RoleRuntime:
         schema = result_schema(node, state)
         prompt = build_prompt(role_text=role_text, activity=node.value, state=state, materials=materials,
                               allowed_schema=schema, profile=(model, effort),
-                              current_presence=BoundedFileSystem(self.policy.workspace, readable=self.policy.readable_paths, writable=()).list_allowed()["files"])
+                              current_presence=self.policy.filesystem().list_allowed()["files"])
+        if self.stage_session_run_id:
+            prompt = (
+                "This is the current authorized activity. Treat the current formal references, evidence and "
+                "permissions below as authoritative. Prior conversation is working context only.\n\n" + prompt
+            )
         reply = run_handoff(self.adapter, node=node, state=state, thread_id=self.contexts[role],
             prompt=prompt, model=model, reasoning_effort=effort,
             tool_profile=ToolProfile.READ_ONLY_REVIEW, output_schema=schema,
@@ -294,7 +375,10 @@ class RoleRuntime:
                 relay = getattr(self, 'caller_relay_verification', None)
                 if relay is not None:
                     materials = relay.bind_context(state, node.value, materials, context.thread_id, self.adapter.registry)
-                prompt = build_prompt(role_text=text + '\nCorrect the report only; no tools or re-execution.',
+                instruction = ('Judge the supplied operation facts only; no tools or re-execution.'
+                               if node == Node.DECISION_MEDIATION and 'HOST_OPERATION_RETURN' in materials
+                               else 'Correct the report only; no tools or re-execution.')
+                prompt = build_prompt(role_text=text + '\n' + instruction,
                     activity=node.value, state=state, materials=materials, allowed_schema=result_schema(node, state),
                     profile=(model, effort))
                 return run_handoff(self.adapter, node=node, state=state, thread_id=context.thread_id,

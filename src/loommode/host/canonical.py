@@ -19,6 +19,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
 
 from loommode.workflow.errors import WorkflowError
+from loommode.workflow.transitions import Node, TABLE
 from loommode.workflow.state import identity, unique_json_object
 from .driver import DecisionHost
 from .ownership import WorkspaceLease, _LEASES, _check_namespace, _unlinked, runtime_preflight, workspace_identity
@@ -231,14 +232,14 @@ class CanonicalClient:
         self.created = created
         self.supervisor = owner.supervisor if owner is not None else None
 
-    def request(self, frame):
+    def request(self, frame, *, timeout=10):
         if self.owner is not None:
             value = self.owner.request(frame)
         else:
             nonce = secrets.token_hex(16)
             request = {"token": self.metadata["token"], "binding": self.metadata["binding"],
                        "run_id": self.metadata["run_id"], "nonce": nonce, "frame": frame}
-            with socket.create_connection((self.metadata["host"], self.metadata["port"]), timeout=10) as connection:
+            with socket.create_connection((self.metadata["host"], self.metadata["port"]), timeout=timeout) as connection:
                 with connection.makefile("rwb") as stream:
                     stream.write(json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n")
                     stream.flush()
@@ -281,6 +282,7 @@ class CanonicalHost:
         self._thread = Thread(target=self._serve, name="loommode-local-entry-" + supervisor.run_id)
 
     def start(self):
+        self.supervisor.refresh_mobile_notifications()
         temporary = self._path.with_name(".endpoint." + self.metadata["token"] + ".tmp")
         try:
             with temporary.open("x", encoding="utf-8") as stream:
@@ -296,6 +298,10 @@ class CanonicalHost:
 
     def status(self):
         value = self.supervisor.status()
+        registry = self.supervisor.entry.projection.registry
+        sessions = getattr(registry, 'standing_sessions', None)
+        if sessions:
+            value['facts']['standing_sessions'] = sessions(self.supervisor.run_id)
         value["canonical_entry"] = {"identity": "Decision", "supervisor_run_id": self.supervisor.run_id,
             'active_stage_id': self.supervisor.host.engine.state.stage_id,
             "binding_status": "VALIDATED", "runtime_binding": copy.deepcopy(self.binding["runtime"]),
@@ -363,6 +369,8 @@ class CanonicalHost:
                 return self.status()
             if frame == {'op': 'diagnostic'}:
                 return self.diagnostic()
+            if frame == {'op': 'refresh-mobile-notifications'}:
+                return {'refreshed': host.refresh_mobile_notifications()}
             if frame == {'op': 'safe-close'}:
                 host.close(diagnostic_only=True)
                 self._stop.set()
@@ -435,44 +443,52 @@ class CanonicalHost:
                     if self._stop.is_set():
                         break
                     raise
-                with connection:
-                    connection.settimeout(10)
-                    with connection.makefile("rwb") as stream:
-                        response = {}
-                        authenticated = False
-                        request = None  # Connection-local; malformed frames cannot reuse prior authentication.
-                        try:
-                            request = _read_line(stream)
-                            if (not isinstance(request, dict) or set(request) != {"token", "binding", "run_id", "nonce", "frame"}
-                                    or not isinstance(request["token"], str)
-                                    or not hmac.compare_digest(request["token"], self.metadata["token"])
-                                    or request["binding"] != self.binding or request["run_id"] != self.supervisor.run_id
-                                    or not isinstance(request["nonce"], str) or len(request["nonce"]) != 32
-                                    or set(request["nonce"]) - set('0123456789abcdef')):
-                                raise WorkflowError("unauthenticated/mismatched local client")
-                            authenticated = True
-                            response = {"binding": self.binding, "run_id": self.supervisor.run_id, "nonce": request["nonce"]}
-                            response["value"] = self.request(request["frame"])
-                        except (WorkflowError, OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
-                            if isinstance(request,dict) and request.get('frame') in ({'op':'diagnostic'},{'op':'safe-close'}):
-                                response['error']='canonical safety request refused'
-                                response['error_code']='SAFETY_REQUEST_REFUSED'
-                                response['error_sha256']=hashlib.sha256(str(exc).encode()).hexdigest()
-                            elif authenticated:
-                                response['error'] = str(exc)
-                            else:
-                                response['error'] = 'canonical request refused'
-                                response['error_sha256'] = hashlib.sha256(str(exc).encode()).hexdigest()
-                        try:
-                            stream.write(json.dumps(response, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n")
-                            stream.flush()
-                        except OSError:
-                            pass  # A disconnected client owns no Host resources.
+                try:
+                    self._serve_connection(connection)
+                except Exception as exc:
+                    # A broken client, projection or reply can lose its own
+                    # receipt. Only the Host owns cleanup of the live run.
+                    print('Canonical client connection lost: ' + type(exc).__name__, file=sys.stderr)
         finally:
             self._stop.set()
             self._listener.close()
             self._finish()
             self._closed.set()
+
+    def _serve_connection(self, connection):
+        with connection:
+            connection.settimeout(10)
+            with connection.makefile("rwb") as stream:
+                response = {}
+                authenticated = False
+                request = None  # Connection-local; malformed frames cannot reuse prior authentication.
+                try:
+                    request = _read_line(stream)
+                    if (not isinstance(request, dict) or set(request) != {"token", "binding", "run_id", "nonce", "frame"}
+                            or not isinstance(request["token"], str)
+                            or not hmac.compare_digest(request["token"], self.metadata["token"])
+                            or request["binding"] != self.binding or request["run_id"] != self.supervisor.run_id
+                            or not isinstance(request["nonce"], str) or len(request["nonce"]) != 32
+                            or set(request["nonce"]) - set('0123456789abcdef')):
+                        raise WorkflowError("unauthenticated/mismatched local client")
+                    authenticated = True
+                    response = {"binding": self.binding, "run_id": self.supervisor.run_id, "nonce": request["nonce"]}
+                    response["value"] = self.request(request["frame"])
+                except (WorkflowError, OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+                    if isinstance(request,dict) and request.get('frame') in ({'op':'diagnostic'},{'op':'safe-close'}):
+                        response['error']='canonical safety request refused'
+                        response['error_code']='SAFETY_REQUEST_REFUSED'
+                        response['error_sha256']=hashlib.sha256(str(exc).encode()).hexdigest()
+                    elif authenticated:
+                        response['error'] = str(exc)
+                    else:
+                        response['error'] = 'canonical request refused'
+                        response['error_sha256'] = hashlib.sha256(str(exc).encode()).hexdigest()
+                try:
+                    stream.write(json.dumps(response, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n")
+                    stream.flush()
+                except OSError:
+                    pass  # A disconnected client owns no Host resources.
 
     def _finish(self):
         if not self.lease.held:
@@ -533,7 +549,9 @@ def attach_canonical(binding: dict, endpoint, *, safety_only=False) -> Canonical
     client = CanonicalClient(_metadata(path, binding))
     if type(safety_only) is not bool:
         raise WorkflowError('explicit safety attach flag required')
-    held = client.request({'op':'diagnostic'})['writer_held'] if safety_only else client.status()['canonical_entry']['lease_status'] == 'HELD'
+    client.attach_receipt = client.request({'op': 'diagnostic'}) if safety_only else client.status()
+    held = (client.attach_receipt['writer_held'] if safety_only
+            else client.attach_receipt['canonical_entry']['lease_status'] == 'HELD')
     if not held:
         raise WorkflowError("original live owner is unavailable; no replay")
     return client
@@ -608,14 +626,89 @@ def open_canonical(binding: dict, *, attach_only=False) -> CanonicalClient:
         raise
 
 
+def _watch_text(value, *, heartbeat=False):
+    facts = value["facts"]
+    managed = facts["managed_run"]
+    activity = facts.get("activity") or {}
+    node = activity.get("in_flight") or facts.get("node")
+    worker = (managed.get("in_flight") or {}).get("worker_alive", False)
+    routes_one_role = node in Node._value2member_map_ and node != Node.ROLE_MEMORY_CONSOLIDATION.value
+    actor = TABLE.get(Node(node), (None,))[0] if routes_one_role else None
+    result = activity.get("last_result") or {}
+    presentation = managed.get("presentation") or {}
+    task = (facts.get("task") or {}).get("task_id") or "-"
+    lines = [f"{facts.get('observed_at', '-')} [{managed['phase']}] "
+             f"{facts.get('project', '-')} / {facts.get('stage_id', '-')} / {task} "
+             f"run={managed['run_id']} cursor={managed['update_cursor']}",
+             f"  {node or '-'} role={actor.value if actor else '-'} "
+             f"worker={'alive' if worker else 'idle'} host={'alive' if managed['runtime_alive'] else 'offline'}"
+             f" writer={'held' if (managed.get('workspace_lease') or {}).get('held') else 'unheld'}"
+             f"{' heartbeat' if heartbeat else ''}"]
+    if not heartbeat:
+        for role, item in facts.get("contexts", {}).items():
+            record = item.get("record") or {}
+            metadata = record.get("activity_metadata") or {}
+            if item.get("verification") == "VERIFIED" and metadata.get("stage_session_run_id") == managed["run_id"]:
+                retirement = record.get("session_retirement") or {}
+                lines.append(f"  {role} session={record['thread_id']} state={record['resource_state']}"
+                             f" archive={retirement.get('native', '-')} turn={record.get('last_turn_id') or '-'}")
+        blocks = (managed.get("failure"), result.get("explanation") or result.get("error"),
+                  presentation.get("reason"), result.get("result_ref"),
+                  (facts.get("task") or {}).get("report_ref"))
+        for text in dict.fromkeys(item for item in blocks if isinstance(item, str) and item):
+            lines.append("  " + " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:420])
+    return "\n".join(lines)
+
+
+def watch_updates(client, *, output_format="json"):
+    current = None
+    last_emission = time.monotonic()
+    try:
+        current = client.status()
+        while True:
+            managed = current["facts"]["managed_run"]
+            changed = current.get("changed", True)
+            closed = managed["phase"] == "CLOSED"
+            heartbeat = not changed and not closed and time.monotonic() - last_emission >= 30
+            if changed or closed or (heartbeat and output_format == "text"):
+                rendered = (_watch_text(current, heartbeat=heartbeat) if output_format == "text" else
+                            json.dumps(current, ensure_ascii=False, allow_nan=False))
+                print(rendered, flush=True)
+                last_emission = time.monotonic()
+            if closed:
+                return 0
+            cursor = managed["update_cursor"]
+            if client.created:
+                update = client.owner.supervisor.wait_for_update(cursor, 5)
+                update["canonical_entry"] = {**client.owner.status()["canonical_entry"],
+                                             "attachment": "CREATED"}
+            else:
+                update = client.request({"op": "wait", "after_cursor": cursor, "timeout": 5})
+            current = update
+    except (OSError, WorkflowError) as exc:
+        if output_format == "json":
+            raise
+        facts = (current or {}).get("facts", {})
+        managed = facts.get("managed_run", {})
+        print(f"[OBSERVATION_UNAVAILABLE] {type(exc).__name__}; "
+              f"last verified run={managed.get('run_id', '-')} cursor={managed.get('update_cursor', '-')} "
+              f"at={facts.get('observed_at', '-')}. Reattach to the original binding with --op watch.",
+              flush=True)
+        return 2
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Canonical Decision entry: foreground serve or same-live attach.")
     parser.add_argument("--binding", type=Path, required=True)
-    parser.add_argument("--op", choices=("preflight", "serve", "status", "query", "close", "diagnostic", "safe-close"), default="serve")
+    parser.add_argument("--op", choices=("preflight", "serve", "status", "query", "watch", "close", "diagnostic", "safe-close"), default="serve")
     parser.add_argument("--frame", help="Explicit existing Owner JSON frame; attaches without constructing a Host.")
     parser.add_argument("--endpoint", type=Path,
                         help="Explicit original Host endpoint for pure authenticated attach; never creates a Host.")
+    parser.add_argument("--watch-format", choices=("json", "text"), default="json")
+    parser.add_argument("--watch", action="store_true", help="Observe while serving the owned foreground Host")
     args = parser.parse_args(argv)
+    if args.watch and (args.op != "serve" or args.frame is not None):
+        parser.error("--watch requires foreground serve with no explicit frame")
     client = None
     try:
         binding = _json(args.binding.read_text(encoding="utf-8"))
@@ -635,6 +728,8 @@ def main(argv=None):
             raise WorkflowError('safety operations require explicit original endpoint and fixed frame')
         client = (attach_canonical(binding, args.endpoint, safety_only=safety) if args.endpoint is not None else
                   open_canonical(binding, attach_only=args.op != "serve" or args.frame is not None))
+        if (args.op == "watch" and args.frame is None) or args.watch:
+            return watch_updates(client, output_format=args.watch_format)
         frame = _json(args.frame) if args.frame is not None else {"op": "status" if args.op == "serve" else args.op}
         print(json.dumps(client.request(frame), ensure_ascii=False, allow_nan=False), flush=True)
         if client.created:

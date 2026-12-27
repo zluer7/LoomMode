@@ -1,0 +1,9 @@
+{
+  "kind": "LOOMMODE_2_1_OBJECTIVE_SETUP",
+  "opening_stage": "EXAMPLE-A1",
+  "owner_source": {"path": "REPLACE_WITH_ABSOLUTE_OWNER_OBJECTIVE_JSON", "sha256": "REPLACE_WITH_SHA256"},
+  "resource_authorization": {"path": "REPLACE_WITH_ABSOLUTE_OWNER_RESOURCES_JSON", "sha256": "REPLACE_WITH_SHA256"},
+  "codex_binary": {"path": "REPLACE_WITH_ABSOLUTE_CODEX_EXE", "sha256": "REPLACE_WITH_SHA256"},
+  "test_python": {"path": "REPLACE_WITH_ABSOLUTE_BASE_PYTHON_EXE", "sha256": "REPLACE_WITH_SHA256"},
+  "readable_paths": ["README.md"]
+}

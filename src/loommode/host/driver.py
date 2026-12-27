@@ -380,7 +380,8 @@ class DecisionHost:
                     hashlib.sha256(self.engine.authority[request.authority_ref].encode('utf-8')).hexdigest() != request.authority_sha256):
                 raise ScopeRejected('actual selected Owner scope authority bytes mismatch')
             selected = self.engine.scope_grants.get(request.authority_ref)
-            if selected and len(selected.stage_ids) > 1 and getattr(self.engine, '_managed_host_owner', None) is None:
+            if (selected and (len(selected.stage_ids) > 1 or selected.scope == 'OBJECTIVE')
+                    and getattr(self.engine, '_managed_host_owner', None) is None):
                 raise ScopeRejected('multi-Stage delegation requires a live Supervisor with registered successor candidates')
             grant = self.engine.select_grant(request.scope, reference=request.authority_ref,
                 scope_id=request.scope_id, task_id=request.task_id)
@@ -683,7 +684,7 @@ class DecisionHost:
                 self.windows.arm()
                 if (getattr(self.engine, "_managed_host_owner", None) is None
                         and self.engine.resource_renewal_due()):
-                    self.engine.renew_contexts()  # Finite entry has no owned Worker to join.
+                    self.engine.renew_contexts(automatic=True)  # Finite entry has no owned Worker to join.
                 if self._delegation and self._delegation["status"] != "PENDING":
                     break
             if self._delegation:
